@@ -1,0 +1,64 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { buildApp } from '../src/app.js';
+
+const local = {
+  mosqueId: 'local-1', placeId: 'google-1', name: 'Community Mosque', address: null,
+  latitude: 17.4, longitude: 78.4, distanceKm: 0.5, timingAvailable: true, source: 'community',
+};
+const googleMosque = {
+  mosqueId: null, placeId: 'google-2', name: 'New Mosque', address: null,
+  latitude: 17.41, longitude: 78.41, distanceKm: 0.8, timingAvailable: false, source: 'google',
+};
+
+test('uses MySQL results without calling Google', async () => {
+  let calls = 0;
+  const app = buildApp({ findNearby: async () => [local], findByPlaceIds: async () => new Map() }, { findNearby: async () => { calls++; return []; } });
+  const response = await app.inject('/v1/mosques/nearby?lat=17.4&lng=78.4');
+  assert.equal(response.statusCode, 200);
+  assert.equal(response.json().discoverySource, 'database');
+  assert.equal(calls, 0);
+  await app.close();
+});
+
+test('falls back to Google when MySQL has no results', async () => {
+  const app = buildApp({ findNearby: async () => [], findByPlaceIds: async () => new Map() }, { findNearby: async () => [googleMosque] });
+  const response = await app.inject('/v1/mosques/nearby?lat=17.4&lng=78.4');
+  assert.equal(response.statusCode, 200);
+  assert.deepEqual(response.json().data.map(item => item.placeId), ['google-2']);
+  await app.close();
+});
+
+test('discovery merges by Place ID and prefers community timing data', async () => {
+  const app = buildApp(
+    { findNearby: async () => [local], findByPlaceIds: async () => new Map() },
+    { findNearby: async () => [{ ...googleMosque, placeId: 'google-1' }, googleMosque] },
+  );
+  const response = await app.inject('/v1/mosques/nearby?lat=17.4&lng=78.4&discover=true');
+  assert.equal(response.statusCode, 200);
+  assert.equal(response.json().data.length, 2);
+  assert.equal(response.json().data[0].timingAvailable, true);
+  await app.close();
+});
+
+test('rejects invalid coordinates before searching', async () => {
+  const app = buildApp(
+    { findNearby: async () => { throw new Error('called'); }, findByPlaceIds: async () => new Map() },
+    { findNearby: async () => { throw new Error('called'); } },
+  );
+  const response = await app.inject('/v1/mosques/nearby?lat=91&lng=78.4');
+  assert.equal(response.statusCode, 400);
+  await app.close();
+});
+
+test('attaches contributed timings to a Google-only listing', async () => {
+  const app = buildApp(
+    { findNearby: async () => [], findByPlaceIds: async () => new Map([['google-2', { mosqueId: 'saved-2', timingAvailable: true }]]) },
+    { findNearby: async () => [googleMosque] },
+  );
+  const response = await app.inject('/v1/mosques/nearby?lat=17.4&lng=78.4');
+  assert.equal(response.statusCode, 200);
+  assert.equal(response.json().data[0].mosqueId, 'saved-2');
+  assert.equal(response.json().data[0].timingAvailable, true);
+  await app.close();
+});

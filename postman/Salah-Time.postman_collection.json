@@ -1,0 +1,256 @@
+{
+  "info": {
+    "_postman_id": "8085979d-3eb7-4f94-bf6e-db1aa5fb4c18",
+    "name": "Salah Time \u2014 Development API",
+    "description": "Sydney API Gateway \u2192 HTTPS Lightsail \u2192 Node.js/MySQL. Select the Sydney Development environment. All /v1 routes require the development bearer token. Health and public S3 images are unauthenticated. Image upload and nearby discovery are implemented; OCR/timing submission is not yet implemented.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{apiToken}}",
+        "type": "string"
+      }
+    ]
+  },
+  "item": [
+    {
+      "name": "Health",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{baseUrl}}/health",
+        "description": "",
+        "auth": {
+          "type": "noauth"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+              "pm.test(\"Healthy\", () => pm.expect(pm.response.json().status).to.eql(\"ok\"));"
+            ]
+          }
+        }
+      ],
+      "response": []
+    },
+    {
+      "name": "Nearby mosques",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{baseUrl}}/v1/mosques/nearby?lat={{latitude}}&lng={{longitude}}&radiusKm={{radiusKm}}",
+        "description": "Currently expects 503 because the Google key is unset. Set expectedNearbyStatus=200 after configuring it."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const expected = Number(pm.environment.get(\"expectedNearbyStatus\") || 200);",
+              "pm.test(\"Expected discovery status\", () => pm.response.to.have.status(expected));",
+              "if (expected === 200) { pm.test(\"Mosque array\", () => pm.expect(pm.response.json().data).to.be.an(\"array\")); } else { pm.test(\"Google key pending\", () => pm.expect(pm.response.json().error).to.eql(\"Google Places is not configured\")); }"
+            ]
+          }
+        }
+      ],
+      "response": []
+    },
+    {
+      "name": "Discover mosques with Google",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{baseUrl}}/v1/mosques/nearby?lat={{latitude}}&lng={{longitude}}&radiusKm={{radiusKm}}&discover=true",
+        "description": ""
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const expected = Number(pm.environment.get(\"expectedNearbyStatus\") || 200);",
+              "pm.test(\"Expected discovery status\", () => pm.response.to.have.status(expected));",
+              "if (expected === 200) { pm.test(\"Mosque array\", () => pm.expect(pm.response.json().data).to.be.an(\"array\")); } else { pm.test(\"Google key pending\", () => pm.expect(pm.response.json().error).to.eql(\"Google Places is not configured\")); }"
+            ]
+          }
+        }
+      ],
+      "response": []
+    },
+    {
+      "name": "Upload image",
+      "request": {
+        "method": "POST",
+        "header": [],
+        "url": "{{baseUrl}}/v1/images",
+        "description": "Choose an image file in Body \u2192 form-data \u2192 image. JPEG, PNG, WebP, HEIC, HEIF; maximum 8 MiB. Do not set Content-Type manually.",
+        "body": {
+          "mode": "formdata",
+          "formdata": [
+            {
+              "key": "image",
+              "type": "file",
+              "src": "{{imageFile}}"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 201\", () => pm.response.to.have.status(201));",
+              "const image = pm.response.json();",
+              "pm.test(\"Permanent HTTPS image URL\", () => pm.expect(image.url.startsWith(\"https://\")).to.eql(true));",
+              "pm.test(\"No URL expiry\", () => pm.expect(image).not.to.have.property(\"expiresInSeconds\"));",
+              "pm.environment.set(\"imageId\", image.imageId);",
+              "pm.environment.set(\"imageUrl\", image.url);"
+            ]
+          }
+        }
+      ],
+      "response": []
+    },
+    {
+      "name": "Get public image URL",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{baseUrl}}/v1/images/{{imageId}}/url",
+        "description": "Run Upload image first."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+              "pm.test(\"Same public URL\", () => pm.expect(pm.response.json().url).to.eql(pm.environment.get(\"imageUrl\")));"
+            ]
+          }
+        }
+      ],
+      "response": []
+    },
+    {
+      "name": "View public image",
+      "request": {
+        "method": "GET",
+        "url": "{{imageUrl}}",
+        "auth": {
+          "type": "noauth"
+        },
+        "description": "Public S3 read. No bearer token is sent."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+              "pm.test(\"Image content\", () => pm.expect(pm.response.headers.get(\"Content-Type\").startsWith(\"image/\")).to.eql(true));"
+            ]
+          }
+        }
+      ],
+      "response": []
+    },
+    {
+      "name": "Reject invalid coordinates",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{baseUrl}}/v1/mosques/nearby?lat=91&lng=78",
+        "description": ""
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 400\", () => pm.response.to.have.status(400));"
+            ]
+          }
+        }
+      ],
+      "response": []
+    },
+    {
+      "name": "Reject missing bearer token",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{baseUrl}}/v1/mosques/nearby?lat=17&lng=78",
+        "description": "",
+        "auth": {
+          "type": "noauth"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 401\", () => pm.response.to.have.status(401));"
+            ]
+          }
+        }
+      ],
+      "response": []
+    },
+    {
+      "name": "Browser CORS preflight",
+      "request": {
+        "method": "OPTIONS",
+        "header": [
+          {
+            "key": "Origin",
+            "value": "http://localhost:8081"
+          },
+          {
+            "key": "Access-Control-Request-Method",
+            "value": "POST"
+          },
+          {
+            "key": "Access-Control-Request-Headers",
+            "value": "authorization,content-type"
+          }
+        ],
+        "url": "{{baseUrl}}/v1/images",
+        "description": "",
+        "auth": {
+          "type": "noauth"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 204\", () => pm.response.to.have.status(204));",
+              "pm.test(\"CORS origin\", () => pm.expect(pm.response.headers.get(\"access-control-allow-origin\")).to.eql(\"*\"));"
+            ]
+          }
+        }
+      ],
+      "response": []
+    }
+  ]
+}

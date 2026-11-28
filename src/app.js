@@ -1,0 +1,134 @@
+import Fastify from 'fastify';
+import { timingSafeEqual } from 'node:crypto';
+import multipart from '@fastify/multipart';
+import { fileTypeFromBuffer } from 'file-type';
+import { GooglePlacesConfigurationError } from './google.js';
+import { ImageStorageConfigurationError } from './images.js';
+
+const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
+const IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif']);
+
+export function buildApp(repository, google, images, { apiToken = process.env.API_TOKEN } = {}) {
+  const app = Fastify({ logger: true });
+  app.register(multipart, { limits: { files: 1, fields: 0, parts: 1, fileSize: MAX_IMAGE_BYTES } });
+
+  app.addHook('onRequest', async (request, reply) => {
+    if (request.method === 'OPTIONS') return reply.code(204).send();
+    if (!apiToken || request.url.split('?')[0] === '/health') return;
+    const expected = Buffer.from(`Bearer ${apiToken}`);
+    const supplied = Buffer.from(request.headers.authorization ?? '');
+    if (supplied.length !== expected.length || !timingSafeEqual(supplied, expected)) {
+      return reply.header('WWW-Authenticate', 'Bearer').code(401).send({ error: 'Unauthorized' });
+    }
+  });
+
+  app.get('/health', async () => ({ status: 'ok' }));
+
+  app.post('/v1/images', async (request, reply) => {
+    let file;
+    let buffer;
+    try {
+      file = await request.file();
+      if (!file || file.fieldname !== 'image') {
+        return reply.code(400).send({ error: 'Upload one file using the image field' });
+      }
+      buffer = await file.toBuffer();
+    } catch (error) {
+      if (error instanceof app.multipartErrors.RequestFileTooLargeError) {
+        return reply.code(413).send({ error: 'Image must be 8 MB or smaller' });
+      }
+      if (error instanceof app.multipartErrors.InvalidMultipartContentTypeError ||
+          error instanceof app.multipartErrors.FilesLimitError ||
+          error instanceof app.multipartErrors.FieldsLimitError ||
+          error instanceof app.multipartErrors.PartsLimitError) {
+        return reply.code(400).send({ error: 'Expected one multipart image file' });
+      }
+      throw error;
+    }
+
+    const detected = await fileTypeFromBuffer(buffer);
+    if (!detected || !IMAGE_TYPES.has(detected.mime)) {
+      return reply.code(415).send({ error: 'Use a JPEG, PNG, WebP, HEIC, or HEIF image' });
+    }
+
+    try {
+      const uploaded = await images.upload(buffer, detected.mime);
+      return reply.code(201).send(uploaded);
+    } catch (error) {
+      request.log.error({ err: error }, 'Image upload failed');
+      const unconfigured = error instanceof ImageStorageConfigurationError;
+      return reply.code(unconfigured ? 503 : 502).send({
+        error: unconfigured ? 'Image storage is not configured' : 'Image upload failed',
+      });
+    }
+  });
+
+  app.get('/v1/images/:imageId/url', {
+    schema: {
+      params: {
+        type: 'object',
+        required: ['imageId'],
+        properties: { imageId: { type: 'string', pattern: '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' } },
+      },
+    },
+  }, async (request, reply) => {
+    try {
+      return { url: await images.getUrl(request.params.imageId) };
+    } catch (error) {
+      request.log.error({ err: error }, 'Image URL generation failed');
+      const unconfigured = error instanceof ImageStorageConfigurationError;
+      return reply.code(unconfigured ? 503 : 502).send({
+        error: unconfigured ? 'Image storage is not configured' : 'Could not create image URL',
+      });
+    }
+  });
+
+  app.get('/v1/mosques/nearby', {
+    schema: {
+      querystring: {
+        type: 'object',
+        required: ['lat', 'lng'],
+        additionalProperties: false,
+        properties: {
+          lat: { type: 'number', minimum: -90, maximum: 90 },
+          lng: { type: 'number', minimum: -180, maximum: 180 },
+          radiusKm: { type: 'number', minimum: 0.1, maximum: 20 },
+          discover: { type: 'boolean' },
+        },
+      },
+    },
+  }, async (request, reply) => {
+    const query = { ...request.query, radiusKm: request.query.radiusKm ?? 3 };
+    const local = await repository.findNearby(query);
+    if (local.length && !query.discover) return { data: local, discoverySource: 'database' };
+
+    let discovered;
+    try {
+      discovered = await google.findNearby(query);
+    } catch (error) {
+      request.log.error({ err: error }, 'Google Places search failed');
+      if (local.length) return { data: local, discoverySource: 'database', googleUnavailable: true };
+      const unconfigured = error instanceof GooglePlacesConfigurationError;
+      return reply.code(unconfigured ? 503 : 502).send({
+        error: unconfigured ? 'Google Places is not configured' : 'Nearby discovery is temporarily unavailable',
+      });
+    }
+
+    const links = await repository.findByPlaceIds(discovered.map(mosque => mosque.placeId));
+    const byPlaceId = new Map(discovered.map(mosque => {
+      const link = links.get(mosque.placeId);
+      return [mosque.placeId, link ? {
+        ...mosque,
+        mosqueId: link.mosqueId,
+        timingAvailable: link.timingAvailable,
+      } : mosque];
+    }));
+    for (const mosque of local) byPlaceId.set(mosque.placeId, mosque);
+    const data = [...byPlaceId.values()]
+      .sort((a, b) => a.distanceKm - b.distanceKm || a.placeId.localeCompare(b.placeId))
+      .slice(0, 20);
+    return { data, discoverySource: local.length ? 'mixed' : 'google' };
+  });
+
+  return app;
+}

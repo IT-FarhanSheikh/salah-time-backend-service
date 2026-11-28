@@ -1,0 +1,49 @@
+# Salah Time API collection
+
+Base URL: **https://9p53hqhktl.execute-api.ap-southeast-2.amazonaws.com**
+
+Import `Salah-Time.postman_collection.json` and
+`Sydney.local.postman_environment.json` into Postman, then select **Salah Time —
+Sydney Development**. The local environment includes the active development
+bearer token. Share it only with authorized developers; it is excluded from Git.
+`Sydney.postman_environment.json` is a blank template for other environments.
+
+The collection includes health, nearby discovery, forced Google discovery,
+image upload, image URL lookup, public image viewing, coordinate validation,
+missing-token rejection, and browser CORS preflight.
+
+For upload, choose a file under **Body → form-data → image**, or set `imageFile`
+to an absolute local path. A 1-pixel PNG is included under `fixtures/sample.png`
+for automated smoke checks. Upload sets `imageId` and `imageUrl` for subsequent
+requests. Do not set multipart Content-Type manually; Postman adds the boundary.
+Image uploads accept JPEG, PNG, WebP, HEIC, and HEIF, up to 8 MiB.
+
+The Google key is currently unset, so `expectedNearbyStatus` is `503`. Once the
+key is configured on the server, change that variable to `200`. A successful
+nearby response has `data` and `discoverySource`. OCR and timing-submission
+endpoints are not implemented and are not included.
+
+Run from the backend directory:
+
+```sh
+/Users/farhansheikh/.local/bin/postman collection run \
+  postman/Salah-Time.postman_collection.json \
+  -e postman/Sydney.local.postman_environment.json --no-report-events
+```
+
+Frontend example (the token is supplied separately by your development setup):
+
+```js
+const baseUrl = 'https://9p53hqhktl.execute-api.ap-southeast-2.amazonaws.com';
+const response = await fetch(`${baseUrl}/v1/mosques/nearby?lat=17.3991&lng=78.4132`, {
+  headers: { Authorization: `Bearer ${devApiToken}` },
+});
+const result = await response.json();
+```
+
+No AWS keys or IAM signing are needed by the frontend. This shared token gates
+development access; production should use individual user authentication. S3
+image viewing needs no token and its URLs do not expire while the object remains.
+
+Verified on 28 November 2026: 9 requests and 17 assertions passed through the
+public gateway; 11 backend tests passed. Origin certificate renewal dry run passed.

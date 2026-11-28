@@ -1,0 +1,5 @@
+node_modules/
+dist/
+.env
+
+postman/*.local.postman_environment.json
