@@ -38,6 +38,9 @@ previous="$(readlink -f /opt/nodeapp/current)"
 systemctl disable --now nodeapp.service
 if [[ ! -L /opt/nodeapp/current ]]; then
   previous="/opt/nodeapp/releases/legacy-$(date -u +%Y%m%dT%H%M%SZ)"
+  if [[ ! -f /opt/nodeapp/current/ecosystem.config.cjs ]]; then
+    install -o root -g nodeapp -m 0644 "$release/ecosystem.config.cjs" /opt/nodeapp/current/ecosystem.config.cjs
+  fi
   mv /opt/nodeapp/current "$previous"
 fi
 activate() {

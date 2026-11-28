@@ -6,7 +6,9 @@ export DEBIAN_FRONTEND=noninteractive
 repo_url=https://github.com/IT-FarhanSheikh/salah-time-backend-service.git
 apt-get update -qq
 apt-get install -y --no-install-recommends git logrotate
-/usr/local/bin/npm install --global pm2@7.1.2
+(umask 022; /usr/local/bin/npm install --global pm2@7.1.2)
+chmod 0755 /usr/local/lib/node_modules
+chmod -R a+rX /usr/local/lib/node_modules/pm2
 chmod 0755 /opt/nodeapp
 install -d -o ubuntu -g ubuntu -m 0750 /opt/nodeapp/repo
 install -d -o root -g nodeapp -m 0750 /opt/nodeapp/releases
