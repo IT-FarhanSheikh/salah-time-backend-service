@@ -57,7 +57,9 @@
             "exec": [
               "const expected = Number(pm.environment.get(\"expectedNearbyStatus\") || 200);",
               "pm.test(\"Expected discovery status\", () => pm.response.to.have.status(expected));",
-              "if (expected === 200) { pm.test(\"Mosque array\", () => pm.expect(pm.response.json().data).to.be.an(\"array\")); } else { pm.test(\"Google key pending\", () => pm.expect(pm.response.json().error).to.eql(\"Google Places is not configured\")); }"
+              "if (expected === 200) { pm.test(\"Mosque array\", () => pm.expect(pm.response.json().data).to.be.an(\"array\")); } else { pm.test(\"Google key pending\", () => pm.expect(pm.response.json().error).to.eql(\"Google Places is not configured\")); }",
+              "pm.environment.unset(\"photoName\");",
+              "if (pm.response.code === 200) { const place = pm.response.json().data.find(place => place.photos?.length); if (place) pm.environment.set(\"photoName\", place.photos[0].name); }"
             ]
           }
         }
@@ -80,7 +82,62 @@
             "exec": [
               "const expected = Number(pm.environment.get(\"expectedNearbyStatus\") || 200);",
               "pm.test(\"Expected discovery status\", () => pm.response.to.have.status(expected));",
-              "if (expected === 200) { pm.test(\"Mosque array\", () => pm.expect(pm.response.json().data).to.be.an(\"array\")); } else { pm.test(\"Google key pending\", () => pm.expect(pm.response.json().error).to.eql(\"Google Places is not configured\")); }"
+              "if (expected === 200) { pm.test(\"Mosque array\", () => pm.expect(pm.response.json().data).to.be.an(\"array\")); } else { pm.test(\"Google key pending\", () => pm.expect(pm.response.json().error).to.eql(\"Google Places is not configured\")); }",
+              "pm.environment.unset(\"photoName\");",
+              "if (pm.response.code === 200) { const place = pm.response.json().data.find(place => place.photos?.length); if (place) pm.environment.set(\"photoName\", place.photos[0].name); }"
+            ]
+          }
+        }
+      ],
+      "response": []
+    },
+    {
+      "name": "Resolve Google place photo",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/v1/places/photo?name={{photoName}}&maxWidthPx=800",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "v1",
+            "places",
+            "photo"
+          ],
+          "query": [
+            {
+              "key": "name",
+              "value": "{{photoName}}"
+            },
+            {
+              "key": "maxWidthPx",
+              "value": "800"
+            }
+          ]
+        },
+        "description": "Run a successful nearby/discover request first. The photo reference must be fresh. Display the associated authorAttributions from nearby results alongside the image. The returned URL is not a permanent S3 URL."
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.environment.get(\"photoName\")) pm.execution.skipRequest();"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+              "pm.test(\"HTTPS photo URL\", () => pm.expect(pm.response.json().url.startsWith(\"https://\")).to.eql(true));",
+              "pm.test(\"Not cached\", () => pm.expect(pm.response.headers.get(\"Cache-Control\")).to.eql(\"no-store\"));",
+              "pm.environment.set(\"googlePhotoUrl\", pm.response.json().url);"
             ]
           }
         }

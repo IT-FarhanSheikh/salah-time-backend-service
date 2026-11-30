@@ -2,7 +2,7 @@ import Fastify from 'fastify';
 import { timingSafeEqual } from 'node:crypto';
 import multipart from '@fastify/multipart';
 import { fileTypeFromBuffer } from 'file-type';
-import { GooglePlacesConfigurationError } from './google.js';
+import { GooglePlacesConfigurationError, GooglePhotoUnavailableError, PHOTO_NAME_PATTERN } from './google.js';
 import { ImageStorageConfigurationError } from './images.js';
 
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
@@ -83,6 +83,33 @@ export function buildApp(repository, google, images, { apiToken = process.env.AP
     }
   });
 
+  app.get('/v1/places/photo', {
+    schema: {
+      querystring: {
+        type: 'object', required: ['name'], additionalProperties: false,
+        properties: {
+          name: { type: 'string', pattern: PHOTO_NAME_PATTERN, maxLength: 4096 },
+          maxWidthPx: { type: 'integer', minimum: 1, maximum: 4800 },
+          maxHeightPx: { type: 'integer', minimum: 1, maximum: 4800 },
+        },
+      },
+    },
+  }, async (request, reply) => {
+    reply.header('Cache-Control', 'no-store');
+    try {
+      return await google.getPhotoUrl(request.query);
+    } catch (error) {
+      request.log.error({ err: error }, 'Google photo request failed');
+      if (error instanceof GooglePhotoUnavailableError) {
+        return reply.code(404).send({ error: 'Photo unavailable; refresh nearby results for a new photo reference' });
+      }
+      const unconfigured = error instanceof GooglePlacesConfigurationError;
+      return reply.code(unconfigured ? 503 : 502).send({
+        error: unconfigured ? 'Google Places is not configured' : 'Photo is temporarily unavailable',
+      });
+    }
+  });
+
   app.get('/v1/mosques/nearby', {
     schema: {
       querystring: {
@@ -114,6 +141,7 @@ export function buildApp(repository, google, images, { apiToken = process.env.AP
       });
     }
 
+    reply.header('Cache-Control', 'no-store');
     const links = await repository.findByPlaceIds(discovered.map(mosque => mosque.placeId));
     const byPlaceId = new Map(discovered.map(mosque => {
       const link = links.get(mosque.placeId);
@@ -123,7 +151,10 @@ export function buildApp(repository, google, images, { apiToken = process.env.AP
         timingAvailable: link.timingAvailable,
       } : mosque];
     }));
-    for (const mosque of local) byPlaceId.set(mosque.placeId, mosque);
+    for (const mosque of local) {
+      const photos = byPlaceId.get(mosque.placeId)?.photos ?? [];
+      byPlaceId.set(mosque.placeId, { ...mosque, photos });
+    }
     const data = [...byPlaceId.values()]
       .sort((a, b) => a.distanceKm - b.distanceKm || a.placeId.localeCompare(b.placeId))
       .slice(0, 20);

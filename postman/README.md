@@ -47,3 +47,16 @@ image viewing needs no token and its URLs do not expire while the object remains
 
 Verified on 28 November 2026: 9 requests and 17 assertions passed through the
 public gateway; 11 backend tests passed. Origin certificate renewal dry run passed.
+
+## Google place photos
+
+Nearby/discover requests save the first available photo name into `photoName`.
+The new **Resolve Google place photo** request uses it and saves `googlePhotoUrl`.
+It skips itself when Google is unconfigured, no place has a photo, or discovery
+has not been run. Display the matching nearby photo's `authorAttributions` along
+with the image. Photo names can expire; refresh discovery rather than reusing a
+404 reference. Photo resolution can incur Google charges.
+
+Photo support was tested locally on 1 December 2026: 18 backend tests passed.
+The previously recorded public-gateway verification predates this feature; live
+photo verification still needs deployment and a configured Places API key.

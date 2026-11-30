@@ -70,3 +70,37 @@ The Lightsail VM deploys directly from this Git repository. See
 [VM deployment and PM2 commands](ops/README.md). On the VM, run
 `sudo salah-time-deploy main` or specify another pushed branch. No laptop is
 needed for deployment. The runtime reads secrets from `/etc/nodeapp*.env` files.
+
+## Google mosque photos
+
+Google-sourced nearby results now include `photos` metadata: `name`, `widthPx`,
+`heightPx`, and `authorAttributions`. Places without photos return `photos: []`.
+Community-only database results have no Google photo references. Use
+`discover=true` to retrieve fresh Google references even when local mosques exist.
+When a community mosque matches a Google Place ID, discovery preserves its
+Google photos alongside community fields and prayer-timing availability.
+
+Resolve one of those fresh photo names on demand:
+
+```http
+GET /v1/places/photo?name=places%2FPLACE_ID%2Fphotos%2FPHOTO_RESOURCE&maxWidthPx=800
+Authorization: Bearer YOUR_DEVELOPMENT_TOKEN
+```
+
+Response: `{ "url": "https://...googleusercontent.com/..." }`. Use this URL as
+the image source. The endpoint accepts `maxWidthPx` and/or `maxHeightPx`, each
+from 1 to 4800 pixels. If neither is supplied, width defaults to 800. It returns
+404 when a photo reference is expired/unavailable, 503 when the Google key is
+unconfigured, and 502 for other Google failures. Refresh nearby discovery after
+a 404. Existing validation and bearer-token requirements apply.
+
+The Google key stays on the backend. Photo resolution uses a separate Google
+request and may incur photo-service charges, so call it only when displaying a
+photo. Do not store the references or images in MySQL/S3, or treat the returned
+URL as permanent. Google responses containing photo references and photo URL
+responses use `Cache-Control: no-store`. Display Google's required branding and
+every returned author attribution beside its photo, including photos attached
+to community records. See [Google Place Photos documentation](https://developers.google.com/maps/documentation/places/web-service/place-photos).
+
+This photo feature is implemented and tested locally; deployment and live Google
+verification are still pending. No live Google API calls were made by the tests.

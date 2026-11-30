@@ -60,6 +60,7 @@ export function createMosqueRepository(pool) {
         distanceKm: Number(row.distance_km),
         timingAvailable: Boolean(row.timing_available),
         source: 'community',
+        photos: [],
       }));
     },
     async findByPlaceIds(placeIds) {

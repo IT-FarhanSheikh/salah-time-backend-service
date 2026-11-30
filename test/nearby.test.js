@@ -32,12 +32,14 @@ test('falls back to Google when MySQL has no results', async () => {
 test('discovery merges by Place ID and prefers community timing data', async () => {
   const app = buildApp(
     { findNearby: async () => [local], findByPlaceIds: async () => new Map() },
-    { findNearby: async () => [{ ...googleMosque, placeId: 'google-1' }, googleMosque] },
+    { findNearby: async () => [{ ...googleMosque, placeId: 'google-1', photos: [{ name: 'places/google-1/photos/image', authorAttributions: [] }] }, googleMosque] },
   );
   const response = await app.inject('/v1/mosques/nearby?lat=17.4&lng=78.4&discover=true');
   assert.equal(response.statusCode, 200);
   assert.equal(response.json().data.length, 2);
   assert.equal(response.json().data[0].timingAvailable, true);
+  assert.equal(response.json().data[0].photos[0].name, 'places/google-1/photos/image');
+  assert.equal(response.headers['cache-control'], 'no-store');
   await app.close();
 });
 
