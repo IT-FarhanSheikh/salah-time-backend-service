@@ -246,3 +246,31 @@ test('Vision word geometry separates merged row/heading lines and field confiden
   assert.equal(result.detectedTimes.fajr.find(value => value.type === 'azaan').confidence, 99);
   assert.ok(result.warnings.some(value => value.includes('jamaat OCR confidence')));
 });
+
+test('reports safe Cloud Vision error codes and log metadata without exposing the key', async () => {
+  for (const [status, body, expected, reason] of [
+    [403, { error: { code: 403, message: 'secret-key', details: [{ reason: 'SERVICE_DISABLED' }] } }, 'OCR_ACCESS_DENIED', 'SERVICE_DISABLED'],
+    [400, { error: { code: 400, details: [{ reason: 'API_KEY_INVALID' }] } }, 'OCR_ACCESS_DENIED', 'API_KEY_INVALID'],
+    [429, { error: { code: 429 } }, 'OCR_RATE_LIMITED', undefined],
+    [200, { responses: [{ error: { code: 3, message: 'Could not fetch image' } }] }, 'OCR_IMAGE_UNREADABLE', undefined],
+    [503, { error: { code: 503 } }, 'OCR_UPSTREAM_ERROR', undefined],
+  ]) {
+    const client = createPrayerOcr({ region: 'ap-southeast-2', bucket: 'bucket', visionApiKey: 'secret-key', provider: 'google-vision',
+      fetchImpl: async () => Response.json(body, { status }) });
+    await assert.rejects(client.extract({ imageId: 'id', contentType: 'image/png' }), error => {
+      assert.equal(error.code, expected);
+      assert.equal(error.httpStatus, status);
+      assert.equal(error.reason, reason);
+      assert.ok(!error.message.includes('secret-key'));
+      return true;
+    });
+  }
+});
+
+test('distinguishes missing Vision configuration from timeout', async () => {
+  const missing = createPrayerOcr({ region: 'ap-southeast-2', bucket: 'bucket', provider: 'google-vision', visionApiKey: '' });
+  await assert.rejects(missing.extract({ imageId: 'id', contentType: 'image/png' }), { code: 'OCR_NOT_CONFIGURED' });
+  const timedOut = createPrayerOcr({ region: 'ap-southeast-2', bucket: 'bucket', provider: 'google-vision', visionApiKey: 'key',
+    fetchImpl: async () => { throw Object.assign(new Error('key'), { name: 'TimeoutError' }); } });
+  await assert.rejects(timedOut.extract({ imageId: 'id', contentType: 'image/png' }), { code: 'OCR_TIMEOUT' });
+});

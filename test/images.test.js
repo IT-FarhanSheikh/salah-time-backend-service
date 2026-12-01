@@ -98,3 +98,14 @@ test('successful upload survives OCR failure and supports upload-only requests',
   assert.equal(invalid.statusCode, 400);
   assert.equal(calls, 1);
 });
+
+test('returns a safe OCR error code while preserving a successfully uploaded image', async t => {
+  const { PrayerOcrError } = await import('../src/prayer-ocr.js');
+  const app = buildApp(repository, google, storage, { prayerOcr: { extract: async () => { throw new PrayerOcrError('OCR_ACCESS_DENIED', { httpStatus: 403 }); } } });
+  t.after(() => app.close());
+  const response = await app.inject({ method: 'POST', url: '/v1/images', ...multipartImage(Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10])) });
+  assert.equal(response.statusCode, 201);
+  assert.equal(response.json().imageId, imageId);
+  assert.equal(response.json().ocr.errorCode, 'OCR_ACCESS_DENIED');
+  assert.equal(response.json().ocr.draft, null);
+});

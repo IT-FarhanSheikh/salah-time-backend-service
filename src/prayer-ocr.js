@@ -1,5 +1,26 @@
 import { DetectDocumentTextCommand, TextractClient } from '@aws-sdk/client-textract';
 
+export class PrayerOcrError extends Error {
+  constructor(code, { httpStatus, providerCode, reason } = {}) {
+    super(code);
+    this.name = 'PrayerOcrError';
+    this.code = code;
+    this.httpStatus = httpStatus;
+    this.providerCode = providerCode;
+    this.reason = reason;
+  }
+}
+
+function visionError(httpStatus, error) {
+  const reasons = ['API_KEY_INVALID', 'API_KEY_SERVICE_BLOCKED', 'API_KEY_IP_ADDRESS_BLOCKED', 'SERVICE_DISABLED', 'BILLING_DISABLED'];
+  const reason = error?.details?.map(detail => detail.reason).find(value => reasons.includes(value));
+  const providerCode = Number.isInteger(error?.code) ? error.code : undefined;
+  const code = httpStatus === 429 || providerCode === 8 ? 'OCR_RATE_LIMITED'
+    : [401, 403].includes(httpStatus) || providerCode === 7 || reason ? 'OCR_ACCESS_DENIED'
+    : httpStatus === 200 && [3, 5].includes(providerCode) ? 'OCR_IMAGE_UNREADABLE' : 'OCR_UPSTREAM_ERROR';
+  return new PrayerOcrError(code, { httpStatus, providerCode, reason });
+}
+
 const PRAYERS = ['fajr', 'dhuhr', 'asr', 'maghrib', 'isha'];
 const PRAYER_NAMES = {
   fajr: ['fajr', 'fajar', 'fajir', 'فجر', 'الفجر', 'फज्र', 'फजर', 'फजिर'],
@@ -238,10 +259,12 @@ export function createPrayerOcr({
       if (!['image/jpeg', 'image/png'].includes(contentType)) {
         return { status: 'unsupported_format', requiresReview: true, draft: null, warnings: ['Use JPEG or PNG for prayer-time extraction; the original image was uploaded.'] };
       }
-      if (!region || !bucket) throw new Error('OCR storage configuration is missing');
+      if (!region || !bucket) throw new PrayerOcrError('OCR_NOT_CONFIGURED');
       if (provider === 'google-vision') {
-        if (!visionApiKey) throw new Error('GOOGLE_VISION_API_KEY is not configured');
-        const response = await fetchImpl('https://vision.googleapis.com/v1/images:annotate', {
+        if (!visionApiKey?.trim()) throw new PrayerOcrError('OCR_NOT_CONFIGURED');
+        let response;
+        try {
+          response = await fetchImpl('https://vision.googleapis.com/v1/images:annotate', {
           method: 'POST', redirect: 'error', signal: AbortSignal.timeout(10000),
           headers: { 'Content-Type': 'application/json', 'X-Goog-Api-Key': visionApiKey },
           body: JSON.stringify({ requests: [{
@@ -249,15 +272,20 @@ export function createPrayerOcr({
             features: [{ type: 'DOCUMENT_TEXT_DETECTION' }],
             imageContext: { languageHints: ['en', 'ur', 'ar', 'hi'] },
           }] }),
-        });
-        if (!response.ok) throw new Error('Cloud Vision request failed');
-        const body = await response.json();
+          });
+        } catch (error) {
+          throw new PrayerOcrError(['TimeoutError', 'AbortError'].includes(error?.name) ? 'OCR_TIMEOUT' : 'OCR_UPSTREAM_ERROR');
+        }
+        let body;
+        try { body = await response.json(); }
+        catch { throw new PrayerOcrError('OCR_UPSTREAM_ERROR', { httpStatus: response.status }); }
+        if (!response.ok) throw visionError(response.status, body?.error);
         const result = body.responses?.[0];
-        if (!result || result.error) throw new Error('Cloud Vision extraction failed');
+        if (!result || result.error) throw visionError(response.status, result?.error);
         const blocks = visionBlocks(result.fullTextAnnotation);
         return parsePrayerBlocks(blocks, { provider: 'google-vision' });
       }
-      if (provider !== 'textract') throw new Error('Unsupported OCR_PROVIDER');
+      if (provider !== 'textract') throw new PrayerOcrError('OCR_NOT_CONFIGURED');
       const result = await textract.send(new DetectDocumentTextCommand({
         Document: { S3Object: { Bucket: bucket, Name: `clock-images/${imageId}` } },
       }), { abortSignal: AbortSignal.timeout(10000) });

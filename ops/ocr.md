@@ -40,3 +40,24 @@ confidence and warnings. `unavailable` with an AccessDeniedException name in PM2
 logs indicates that AWS permissions still need attention. Logs deliberately omit
 extracted image text and AWS credential details. Validate actual LED-clock images
 before relying on the feature: successful parsing tests do not prove OCR quality.
+
+## Diagnose a Cloud Vision upload failure
+
+A successful S3 upload with `ocr.status=unavailable` means extraction failed;
+it does not establish that the image was unreadable. Run one direct diagnostic
+on the VM using the already-uploaded image ID (this makes one Vision request):
+
+```sh
+cd /opt/nodeapp/repo
+sudo /usr/local/bin/node --env-file=/etc/nodeapp.env ops/check-vision.js IMAGE_ID
+```
+
+The script prints configuration booleans, Google HTTP/error codes and the provider
+message with the configured key redacted. It does not print the key, image text,
+or raw provider response. Missing configuration stops before making a request.
+If the direct check succeeds but the API fails, restart `pm2-nodeapp` to load the
+current environment and inspect its logs. The API now returns safe `ocr.errorCode`
+values: OCR_NOT_CONFIGURED, OCR_ACCESS_DENIED, OCR_RATE_LIMITED,
+OCR_IMAGE_UNREADABLE, OCR_TIMEOUT or OCR_UPSTREAM_ERROR. Server logs include
+safe status/reason fields for Google failures; public responses retain the image
+URL so users can still enter timings manually.

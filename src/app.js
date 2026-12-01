@@ -1,4 +1,5 @@
 import Fastify from 'fastify';
+import { PrayerOcrError } from './prayer-ocr.js';
 import { ScheduleError, scheduleSchema, validateSchedule } from './prayer-schedules.js';
 import { timingSafeEqual } from 'node:crypto';
 import multipart from '@fastify/multipart';
@@ -63,13 +64,14 @@ export function buildApp(repository, google, images, { apiToken = process.env.AP
       if (!request.query.extractTimings) return reply.code(201).send({ ...uploaded, ocr: { status: 'skipped', draft: null } });
       let ocr;
       try {
-        if (!prayerOcr) throw new Error('OCR service is not configured');
+        if (!prayerOcr) throw new PrayerOcrError('OCR_NOT_CONFIGURED');
         ocr = await prayerOcr.extract({ imageId: uploaded.imageId, contentType: detected.mime });
         if (ocr.draft) ocr.draft.imageUrl = uploaded.url;
       } catch (error) {
         // Keep a successfully stored image usable even if OCR is unavailable.
-        request.log.warn({ errorName: error.name }, 'Prayer-time extraction failed');
-        ocr = { status: 'unavailable', requiresReview: true, draft: null, warnings: ['Image uploaded, but extraction failed. Enter timings manually or try another upload.'] };
+        const errorCode = error instanceof PrayerOcrError ? error.code : 'OCR_UPSTREAM_ERROR';
+        request.log.warn({ errorName: error.name, errorCode, httpStatus: error.httpStatus, providerCode: error.providerCode, reason: error.reason }, 'Prayer-time extraction failed');
+        ocr = { status: 'unavailable', errorCode, requiresReview: true, draft: null, warnings: ['Image uploaded, but extraction failed. Enter timings manually or try another upload.'] };
       }
       return reply.code(201).send({ ...uploaded, ocr });
     } catch (error) {
