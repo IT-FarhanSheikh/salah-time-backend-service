@@ -1,11 +1,17 @@
 # Prayer image OCR operations
 
-The app uses Amazon Textract DetectDocumentText in the same region as its S3
-bucket. It reads only the object created by the authenticated image upload
+For the four-language setup, use `OCR_PROVIDER=google-vision` and
+`GOOGLE_VISION_API_KEY` from `ocr.env.example`; enable Cloud Vision API and Google
+billing. The Places key stays separate. Cloud Vision lists Urdu as experimental,
+so verify real Urdu images before relying on recognition. The upload returns a
+draft for user review and never saves it automatically.
+
+For `OCR_PROVIDER=textract` (the backward-compatible default), the app uses Amazon
+Textract DetectDocumentText in the same region as its S3 bucket. It reads only the object created by the authenticated image upload
 request; it never fetches a user-supplied URL. SDK credentials are inherited from
 `/etc/nodeapp-aws.env`; no additional access key is needed.
 
-The generated baseline policy is committed as `ops/textract-policy.json`.
+The generated Textract-only baseline policy is committed as `ops/textract-policy.json`.
 It grants only DetectDocumentText; that operation does not support a resource ARN.
 It has not been attached to your account by this change.
 
@@ -22,7 +28,7 @@ DISABLE_IAM_POLICY_AUTOPILOT_TELEMETRY=true uvx iam-policy-autopilot@latest gene
   --pretty
 ```
 
-Review and attach `ops/textract-policy.json` as an additional inline policy to the existing
+If using Textract, review and attach `ops/textract-policy.json` as an additional inline policy to the existing
 `salah-time-dev-image-upload` IAM user. Also ensure it can read objects under
 `salah-time-dev-657498838475-images/clock-images/*` for S3-backed OCR. Keep its
 existing PutObject permission. Do not grant Textract administration or broader

@@ -2,7 +2,7 @@
   "info": {
     "_postman_id": "8085979d-3eb7-4f94-bf6e-db1aa5fb4c18",
     "name": "Salah Time \u2014 Development API",
-    "description": "Sydney API Gateway \u2192 HTTPS Lightsail \u2192 Node.js/MySQL. Select the Sydney Development environment. All /v1 routes require the development bearer token. Health and public S3 images are unauthenticated. Image upload, nearby discovery, and prayer schedule submission are implemented. Image uploads extract a reviewable Textract prayer-time draft. Review it and submit confirmed values through the prayer-times API.",
+    "description": "Sydney API Gateway \u2192 HTTPS Lightsail \u2192 Node.js/MySQL. Select the Sydney Development environment. All /v1 routes require the development bearer token. Health and public S3 images are unauthenticated. Image upload, nearby discovery, and prayer schedule submission are implemented. Image uploads extract a reviewable multilingual prayer-time draft. Review it and submit confirmed values through the prayer-times API.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "auth": {
@@ -150,7 +150,7 @@
         "method": "POST",
         "header": [],
         "url": "{{baseUrl}}/v1/images?extractTimings=true&timeType=jamaat",
-        "description": "Upload one file in form-data image. JPEG/PNG uploads return an OCR draft; WebP/HEIC/HEIF upload successfully with unsupported_format. Maximum 8 MiB. Do not set Content-Type manually. Set extractTimings=false for upload-only. The draft requires review before saving; timeType=azaan assigns single-column times to azaan instead of jamaat.",
+        "description": "Upload one file in form-data image. JPEG/PNG uploads return an OCR draft; WebP/HEIC/HEIF upload successfully with unsupported_format. Maximum 8 MiB. Do not set Content-Type manually. Set extractTimings=false for upload-only. The draft requires review before saving; timeType=azaan assigns single-column times to azaan instead of jamaat. English, Urdu, Arabic and Hindi labels and native digits are parsed; configure OCR_PROVIDER=google-vision and GOOGLE_VISION_API_KEY for the four-language OCR path. Google lists Urdu as experimental. Review every draft against the original image.",
         "body": {
           "mode": "formdata",
           "formdata": [

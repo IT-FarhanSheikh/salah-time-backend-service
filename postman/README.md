@@ -73,4 +73,7 @@ this write folder against the deployed API with placeholder mosque identifiers.
 then copy its `prayerTimes`, `jummaTimes`, `source` and `imageUrl` into Save mosque
 prayer times. Fill the mosque identity, timezone and effective dates yourself;
 the collection deliberately does not save OCR output automatically. A successful
-upload may have `ocr.status=unavailable` until Textract IAM access is configured.
+upload may have `ocr.status=unavailable` until the selected OCR provider is configured.
+For English, Urdu, Arabic and Hindi, configure `OCR_PROVIDER=google-vision` and
+`GOOGLE_VISION_API_KEY`. Urdu recognition is experimental upstream and always
+requires user review. The request and save payload remain the same for all languages.

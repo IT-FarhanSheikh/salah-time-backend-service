@@ -171,8 +171,9 @@ existing GET, POST, OPTIONS methods, origins, and allowed headers.
 ## Extract prayer times from a clock image
 
 `POST /v1/images?extractTimings=true&timeType=jamaat` now uploads the image to S3,
-then calls Amazon Textract `DetectDocumentText` on that server-generated object
-key. Existing `imageId` and `url` fields are preserved; `ocr` is added to the
+then runs the configured OCR provider on that server-generated object.
+Use Google Cloud Vision for English, Urdu, Arabic and Hindi; Textract remains
+available for existing deployments. Existing `imageId` and `url` fields are preserved; `ocr` is added to the
 response. Authentication, file sniffing and the 8 MiB limit still apply.
 
 ```sh
@@ -189,7 +190,7 @@ Example response (abbreviated; the draft contains all five prayers):
   "url": "https://your-bucket.s3.ap-southeast-2.amazonaws.com/clock-images/generated-uuid",
   "ocr": {
     "status": "completed",
-    "provider": "aws-textract",
+    "provider": "google-vision",
     "requiresReview": true,
     "timeType": "jamaat",
     "draft": {
@@ -218,18 +219,22 @@ Frontend flow:
 4. Send the complete payload to `PUT /v1/mosques/prayer-times`. Nearby responses
    then include the active saved schedule. Upload alone never writes timings.
 
-Extraction deliberately returns missing times as null. The parser recognizes
-English prayer labels and common spellings (FAJR, ZUHAR, ASR, MAGRIB, ISHA, JUMA),
-joining split OCR lines by row geometry. Single-column times are assigned to
-`jamaat` by default; pass `timeType=azaan` if appropriate. Twelve-hour values
-without AM/PM use prayer-name assumptions and carry a review warning. Missing,
-conflicting or <90% confidence values stay empty in the draft, with detected
-candidates available for manual review. Two-column boards and multiple Jumma
-values that cannot be distinguished require manual correction. It does not infer
-missing azaan times, translate Arabic-only labels, or read unrecognized LED digits
-by guessing. All extracted content is treated as data, never executed or fed to
-an agent. The parser confidence is Textract's label/time confidence, not a
-calibrated probability that the resulting schedule is correct.
+Extraction deliberately returns missing times as null. Prayer labels may be in
+English, Urdu, Arabic or Hindi, including mixed-language boards and common spelling
+variants. Latin, Arabic-Indic, Urdu/Persian and Devanagari digits normalize to the
+same `HH:mm` response format. Arabic diacritics and presentation forms, Hindi
+nukta variants, and RTL formatting marks are normalized for matching. Original
+OCR line text is retained as `detectedTimes.*[].rawText` for review; extracted
+content is treated as data and never executed or fed to an agent.
+
+Single-column times are assigned to `jamaat` by default; pass `timeType=azaan` if
+appropriate. Twelve-hour values without AM/PM use prayer-name assumptions and
+carry a review warning. Missing, conflicting or <90% confidence values stay empty
+in the draft, with detected candidates available for manual review. Two-column
+boards and multiple Jumma values that cannot be distinguished require manual
+correction. Missing azaan times and unreadable LED digits are never guessed.
+Confidence comes from the OCR provider, not a calibrated probability that the
+resulting prayer schedule is correct.
 
 `ocr.status` is `completed`, `partial`, or `no_timings` after extraction. A stored
 image still returns HTTP 201 if OCR fails (`unavailable`), with no draft and a
@@ -237,18 +242,40 @@ manual-entry warning. JPEG/PNG support extraction; WebP/HEIC/HEIF remain valid
 uploads but return `unsupported_format`. Convert those images to JPEG/PNG on the
 client for OCR. Use `extractTimings=false` for upload-only (`skipped`).
 
-### Textract setup
+### OCR provider setup
 
-Use the VM's existing `AWS_REGION=ap-southeast-2` and `S3_BUCKET`; no new secret
-or OCR API key is needed. The AWS identity in `/etc/nodeapp-aws.env` needs
-`textract:DetectDocumentText` and read access to this bucket's `clock-images/*`
-objects, in addition to its existing S3 upload permission. Generate the Textract
-policy from the SDK call with the command in [OCR operations](ops/ocr.md).
-Apply the reviewed IAM change before deploying. No new database migration is
-needed beyond `002_prayer_schedules.sql`.
+For English, Urdu, Arabic and Hindi together, enable **Cloud Vision API** and
+billing in your Google Cloud project. Create a separate server API key restricted
+to Cloud Vision API and your VM's public IP; do not reuse or expose the Places
+key. Add these values to `/etc/nodeapp.env` (see `ops/ocr.env.example`):
 
-The client reuses a Textract connection and bounds extraction to ten seconds,
-including SDK retries. Uploaded image URLs are retained on OCR failure. The
-feature has unit/route coverage with simulated Textract output. Actual LED-clock
-recognition quality must be evaluated with real images after IAM access is set;
-no live Textract result or accuracy claim is implied by those tests.
+```dotenv
+OCR_PROVIDER=google-vision
+GOOGLE_VISION_API_KEY=YOUR_SERVER_VISION_KEY
+```
+
+Cloud Vision uses `DOCUMENT_TEXT_DETECTION` with hints `en`, `ur`, `ar`, `hi`.
+[Google's language list](https://cloud.google.com/vision/docs/languages) lists
+Urdu as **experimental**; recognition quality must be verified with actual mosque
+photos, especially Urdu Nastaliq and LED clocks. Labels/digits passing parser
+tests do not establish OCR accuracy. Users must review every language's draft.
+
+The request contains only the HTTPS S3 URL assembled from the configured bucket,
+region and server-generated upload ID. It never accepts a user-supplied URL. The
+existing public HTTPS bucket policy allows Cloud Vision to read that uploaded
+image. No AWS OCR permission or new secret beyond the Vision API key is required
+for this provider. It makes one provider request per extraction; failures do not
+trigger an automatic second-provider call.
+
+For an existing Textract deployment, leave `OCR_PROVIDER` unset or set it to
+`textract`. That path still uses `DetectDocumentText`, the VM's AWS region and
+credentials, and the policy described in [OCR operations](ops/ocr.md). Textract
+does not list Urdu support; matching Urdu labels in a parser is not a workaround
+for a missing OCR language. The provider is explicit and never changes just
+because a new API key happens to be present.
+
+After configuring and deploying, run `sudo systemctl restart pm2-nodeapp` to
+load environment changes. No new database migration is required beyond `002`.
+Both providers have a ten-second extraction timeout. The feature has unit/route
+coverage with simulated provider output, but live multilingual/LED-image
+recognition remains to be checked after credentials are configured.
