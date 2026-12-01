@@ -267,8 +267,8 @@ image. No AWS OCR permission or new secret beyond the Vision API key is required
 for this provider. It makes one provider request per extraction; failures do not
 trigger an automatic second-provider call.
 
-For an existing Textract deployment, leave `OCR_PROVIDER` unset or set it to
-`textract`. That path still uses `DetectDocumentText`, the VM's AWS region and
+Google Cloud Vision is the default when `OCR_PROVIDER` is unset. For an existing
+Textract deployment, explicitly set `OCR_PROVIDER=textract`. That path still uses `DetectDocumentText`, the VM's AWS region and
 credentials, and the policy described in [OCR operations](ops/ocr.md). Textract
 does not list Urdu support; matching Urdu labels in a parser is not a workaround
 for a missing OCR language. The provider is explicit and never changes just

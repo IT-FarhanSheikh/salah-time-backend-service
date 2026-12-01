@@ -6,7 +6,7 @@ billing. The Places key stays separate. Cloud Vision lists Urdu as experimental,
 so verify real Urdu images before relying on recognition. The upload returns a
 draft for user review and never saves it automatically.
 
-For `OCR_PROVIDER=textract` (the backward-compatible default), the app uses Amazon
+For an explicitly configured `OCR_PROVIDER=textract` deployment, the app uses Amazon
 Textract DetectDocumentText in the same region as its S3 bucket. It reads only the object created by the authenticated image upload
 request; it never fetches a user-supplied URL. SDK credentials are inherited from
 `/etc/nodeapp-aws.env`; no additional access key is needed.

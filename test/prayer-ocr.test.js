@@ -120,7 +120,7 @@ const visionResponse = words => ({ responses: [{ fullTextAnnotation: { pages: [{
 
 test('Cloud Vision requests all four languages with a trusted image URL and keeps the key out of the URL', async () => {
   const ocr = createPrayerOcr({ region: 'ap-southeast-2', bucket: 'clock-bucket',
-    provider: 'google-vision', visionApiKey: 'test-vision-key',
+    provider: undefined, visionApiKey: 'test-vision-key',
     textract: { send: () => assert.fail('Must not call Textract') },
     fetchImpl: async (url, options) => {
       assert.equal(url, 'https://vision.googleapis.com/v1/images:annotate');

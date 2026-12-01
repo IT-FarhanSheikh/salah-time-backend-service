@@ -41,7 +41,7 @@ function normalizedTime(match, prayer) {
 
 // Geometry joins split OCR lines by row. Only explicit prayer labels anchor times;
 // dates, the main clock, and other unlabelled numbers are never used as timings.
-export function parsePrayerBlocks(blocks, { timeType = 'jamaat', provider = 'aws-textract' } = {}) {
+export function parsePrayerBlocks(blocks, { timeType = 'jamaat', provider = 'google-vision' } = {}) {
   const lines = blocks.filter(block => block.BlockType === 'LINE' && typeof block.Text === 'string');
   const rows = lines.flatMap(line => {
     const names = Object.keys(LABELS).filter(name => LABELS[name].test(normalizeText(line.Text)));
@@ -144,7 +144,7 @@ export function createPrayerOcr({
   region = process.env.AWS_REGION,
   bucket = process.env.S3_BUCKET,
   textract = new TextractClient({ region, maxAttempts: 2 }),
-  provider = process.env.OCR_PROVIDER ?? 'textract',
+  provider = process.env.OCR_PROVIDER ?? 'google-vision',
   visionApiKey = process.env.GOOGLE_VISION_API_KEY,
   fetchImpl = fetch,
 } = {}) {
