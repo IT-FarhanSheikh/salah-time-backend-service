@@ -264,6 +264,13 @@ OCR_PROVIDER=google-vision
 GOOGLE_VISION_API_KEY=YOUR_SERVER_VISION_KEY
 ```
 
+A service-account JSON can be used instead of the API key. Configure
+`GOOGLE_APPLICATION_CREDENTIALS=/etc/salah-time/google-vision-service-account.json`
+in the VM environment, with the credential stored outside the repository and
+readable only by root and the `nodeapp` group. This takes precedence over
+`GOOGLE_VISION_API_KEY` and uses cached OAuth access tokens. See [credential setup](ops/ocr.md).
+The credential's project must have both Cloud Vision API and billing enabled.
+
 Cloud Vision uses `DOCUMENT_TEXT_DETECTION` with hints `en`, `ur`, `ar`, `hi`.
 [Google's language list](https://cloud.google.com/vision/docs/languages) lists
 Urdu as **experimental**; recognition quality must be verified with actual mosque
@@ -273,7 +280,7 @@ tests do not establish OCR accuracy. Users must review every language's draft.
 The request contains only the HTTPS S3 URL assembled from the configured bucket,
 region and server-generated upload ID. It never accepts a user-supplied URL. The
 existing public HTTPS bucket policy allows Cloud Vision to read that uploaded
-image. No AWS OCR permission or new secret beyond the Vision API key is required
+image. No AWS OCR permission is required
 for this provider. It makes one provider request per extraction; failures do not
 trigger an automatic second-provider call.
 

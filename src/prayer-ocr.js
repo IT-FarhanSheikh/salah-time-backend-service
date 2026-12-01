@@ -1,4 +1,5 @@
 import { DetectDocumentTextCommand, TextractClient } from '@aws-sdk/client-textract';
+import { createVisionAuth } from './vision-auth.js';
 
 export class PrayerOcrError extends Error {
   constructor(code, { httpStatus, providerCode, reason } = {}) {
@@ -15,7 +16,9 @@ function visionError(httpStatus, error) {
   const reasons = ['API_KEY_INVALID', 'API_KEY_SERVICE_BLOCKED', 'API_KEY_IP_ADDRESS_BLOCKED', 'SERVICE_DISABLED', 'BILLING_DISABLED'];
   const reason = error?.details?.map(detail => detail.reason).find(value => reasons.includes(value));
   const providerCode = Number.isInteger(error?.code) ? error.code : undefined;
-  const code = httpStatus === 429 || providerCode === 8 ? 'OCR_RATE_LIMITED'
+  const code = reason === 'BILLING_DISABLED' ? 'OCR_BILLING_DISABLED'
+    : reason === 'SERVICE_DISABLED' ? 'OCR_API_DISABLED'
+    : httpStatus === 429 || providerCode === 8 ? 'OCR_RATE_LIMITED'
     : [401, 403].includes(httpStatus) || providerCode === 7 || reason ? 'OCR_ACCESS_DENIED'
     : httpStatus === 200 && [3, 5].includes(providerCode) ? 'OCR_IMAGE_UNREADABLE' : 'OCR_UPSTREAM_ERROR';
   return new PrayerOcrError(code, { httpStatus, providerCode, reason });
@@ -252,8 +255,11 @@ export function createPrayerOcr({
   textract = new TextractClient({ region, maxAttempts: 2 }),
   provider = process.env.OCR_PROVIDER ?? 'google-vision',
   visionApiKey = process.env.GOOGLE_VISION_API_KEY,
+  visionKeyFile = process.env.GOOGLE_APPLICATION_CREDENTIALS,
+  visionAuth,
   fetchImpl = fetch,
 } = {}) {
+  const getVisionHeaders = visionAuth ?? createVisionAuth({ apiKey: visionApiKey, keyFile: visionKeyFile });
   return {
     async extract({ imageId, contentType }) {
       if (!['image/jpeg', 'image/png'].includes(contentType)) {
@@ -261,12 +267,14 @@ export function createPrayerOcr({
       }
       if (!region || !bucket) throw new PrayerOcrError('OCR_NOT_CONFIGURED');
       if (provider === 'google-vision') {
-        if (!visionApiKey?.trim()) throw new PrayerOcrError('OCR_NOT_CONFIGURED');
+        let authHeaders;
+        try { authHeaders = await getVisionHeaders(); }
+        catch (error) { throw new PrayerOcrError(error.code === 'OCR_NOT_CONFIGURED' ? error.code : 'OCR_ACCESS_DENIED'); }
         let response;
         try {
           response = await fetchImpl('https://vision.googleapis.com/v1/images:annotate', {
           method: 'POST', redirect: 'error', signal: AbortSignal.timeout(10000),
-          headers: { 'Content-Type': 'application/json', 'X-Goog-Api-Key': visionApiKey },
+          headers: { 'Content-Type': 'application/json', ...authHeaders },
           body: JSON.stringify({ requests: [{
             image: { source: { imageUri: `https://${bucket}.s3.${region}.amazonaws.com/clock-images/${imageId}` } },
             features: [{ type: 'DOCUMENT_TEXT_DETECTION' }],

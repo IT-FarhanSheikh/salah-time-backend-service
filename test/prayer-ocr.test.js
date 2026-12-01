@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createPrayerOcr, parsePrayerBlocks } from '../src/prayer-ocr.js';
+import { createPrayerOcr as createActualPrayerOcr, parsePrayerBlocks } from '../src/prayer-ocr.js';
+
+const createPrayerOcr = options => createActualPrayerOcr({ visionKeyFile: '', ...options });
 
 const line = (Text, Top, Left = 0.3, Confidence = 99) => ({
   BlockType: 'LINE', Text, Confidence, Page: 1,
@@ -249,8 +251,9 @@ test('Vision word geometry separates merged row/heading lines and field confiden
 
 test('reports safe Cloud Vision error codes and log metadata without exposing the key', async () => {
   for (const [status, body, expected, reason] of [
-    [403, { error: { code: 403, message: 'secret-key', details: [{ reason: 'SERVICE_DISABLED' }] } }, 'OCR_ACCESS_DENIED', 'SERVICE_DISABLED'],
+    [403, { error: { code: 403, message: 'secret-key', details: [{ reason: 'SERVICE_DISABLED' }] } }, 'OCR_API_DISABLED', 'SERVICE_DISABLED'],
     [400, { error: { code: 400, details: [{ reason: 'API_KEY_INVALID' }] } }, 'OCR_ACCESS_DENIED', 'API_KEY_INVALID'],
+    [403, { error: { code: 403, details: [{ reason: 'BILLING_DISABLED' }] } }, 'OCR_BILLING_DISABLED', 'BILLING_DISABLED'],
     [429, { error: { code: 429 } }, 'OCR_RATE_LIMITED', undefined],
     [200, { responses: [{ error: { code: 3, message: 'Could not fetch image' } }] }, 'OCR_IMAGE_UNREADABLE', undefined],
     [503, { error: { code: 503 } }, 'OCR_UPSTREAM_ERROR', undefined],
@@ -273,4 +276,16 @@ test('distinguishes missing Vision configuration from timeout', async () => {
   const timedOut = createPrayerOcr({ region: 'ap-southeast-2', bucket: 'bucket', provider: 'google-vision', visionApiKey: 'key',
     fetchImpl: async () => { throw Object.assign(new Error('key'), { name: 'TimeoutError' }); } });
   await assert.rejects(timedOut.extract({ imageId: 'id', contentType: 'image/png' }), { code: 'OCR_TIMEOUT' });
+});
+
+test('Cloud Vision uses service-account authentication headers without sending an API key', async () => {
+  const client = createPrayerOcr({ region: 'ap-southeast-2', bucket: 'bucket', provider: 'google-vision',
+    visionApiKey: 'unused-key', visionAuth: async () => ({ authorization: 'Bearer test-token' }),
+    fetchImpl: async (_url, options) => {
+      assert.equal(options.headers.authorization, 'Bearer test-token');
+      assert.equal(options.headers['X-Goog-Api-Key'], undefined);
+      return Response.json({ responses: [{}] });
+    },
+  });
+  assert.equal((await client.extract({ imageId: 'id', contentType: 'image/jpeg' })).status, 'no_timings');
 });

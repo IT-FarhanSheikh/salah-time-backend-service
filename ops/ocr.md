@@ -6,6 +6,18 @@ billing. The Places key stays separate. Cloud Vision lists Urdu as experimental,
 so verify real Urdu images before relying on recognition. The upload returns a
 draft for user review and never saves it automatically.
 
+The backend also accepts a Google service-account JSON through
+`GOOGLE_APPLICATION_CREDENTIALS`. When that path is configured, service-account
+OAuth takes precedence over the API key; failed OAuth does not silently fall
+back to a different identity. The official Google auth client caches/refreshes
+access tokens with the Cloud Vision OAuth scope. Store the file outside the Git
+checkout, for example `/etc/salah-time/google-vision-service-account.json` with
+owner `root`, group `nodeapp`, mode `0640`, and directory mode `0750`.
+The application runs as `nodeapp` and needs group read access. Never commit the
+JSON or put its contents in an environment variable. Set only the absolute path
+in `/etc/nodeapp.env`, restart PM2, and run the diagnostic below. Cloud Vision API
+and billing must be enabled in the service-account's project too.
+
 For an explicitly configured `OCR_PROVIDER=textract` deployment, the app uses Amazon
 Textract DetectDocumentText in the same region as its S3 bucket. It reads only the object created by the authenticated image upload
 request; it never fetches a user-supplied URL. SDK credentials are inherited from
@@ -57,7 +69,8 @@ message with the configured key redacted. It does not print the key, image text,
 or raw provider response. Missing configuration stops before making a request.
 If the direct check succeeds but the API fails, restart `pm2-nodeapp` to load the
 current environment and inspect its logs. The API now returns safe `ocr.errorCode`
-values: OCR_NOT_CONFIGURED, OCR_ACCESS_DENIED, OCR_RATE_LIMITED,
+values: OCR_NOT_CONFIGURED, OCR_ACCESS_DENIED, OCR_BILLING_DISABLED,
+OCR_API_DISABLED, OCR_RATE_LIMITED,
 OCR_IMAGE_UNREADABLE, OCR_TIMEOUT or OCR_UPSTREAM_ERROR. Server logs include
 safe status/reason fields for Google failures; public responses retain the image
 URL so users can still enter timings manually.

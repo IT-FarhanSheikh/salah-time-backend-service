@@ -3,3 +3,7 @@ dist/
 .env
 
 postman/*.local.postman_environment.json
+
+# Google service-account credentials are deployed outside the repository.
+*-service-account.json
+gmp-demo-project-*.json
