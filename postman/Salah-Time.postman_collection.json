@@ -149,8 +149,8 @@
       "request": {
         "method": "POST",
         "header": [],
-        "url": "{{baseUrl}}/v1/images?extractTimings=true&timeType=jamaat",
-        "description": "Upload one file in form-data image. JPEG/PNG uploads return an OCR draft; WebP/HEIC/HEIF upload successfully with unsupported_format. Maximum 8 MiB. Do not set Content-Type manually. Set extractTimings=false for upload-only. The draft requires review before saving; timeType=azaan assigns single-column times to azaan instead of jamaat. English, Urdu, Arabic and Hindi labels and native digits are parsed; configure OCR_PROVIDER=google-vision and GOOGLE_VISION_API_KEY for the four-language OCR path. Google lists Urdu as experimental. Review every draft against the original image.",
+        "url": "{{baseUrl}}/v1/images?extractTimings=true",
+        "description": "Upload one file in form-data image. JPEG/PNG uploads return an OCR draft; WebP/HEIC/HEIF upload successfully with unsupported_format. Maximum 8 MiB. Do not set Content-Type manually. Set extractTimings=false for upload-only. The draft extracts both azaan and jamaat using inline labels or column headings; no timeType is needed. Missing/unclassified times remain null for user review before saving. English, Urdu, Arabic and Hindi labels and native digits are parsed; configure OCR_PROVIDER=google-vision and GOOGLE_VISION_API_KEY for the four-language OCR path. Google lists Urdu as experimental. Review every draft against the original image.",
         "body": {
           "mode": "formdata",
           "formdata": [
@@ -175,7 +175,8 @@
               "pm.environment.set(\"imageId\", image.imageId);",
               "pm.environment.set(\"imageUrl\", image.url);",
               "pm.test(\"OCR status returned\", () => pm.expect(image.ocr.status).to.be.oneOf([\"completed\", \"partial\", \"no_timings\", \"unavailable\", \"unsupported_format\", \"skipped\"]));",
-              "if (image.ocr.draft) { pm.environment.set(\"prayerScheduleDraft\", JSON.stringify(image.ocr.draft)); } else { pm.environment.unset(\"prayerScheduleDraft\"); }"
+              "if (image.ocr.draft) { pm.environment.set(\"prayerScheduleDraft\", JSON.stringify(image.ocr.draft)); } else { pm.environment.unset(\"prayerScheduleDraft\"); }",
+              "if (image.ocr.draft) { pm.test(\"Both prayer timing fields returned\", () => { Object.values(image.ocr.draft.prayerTimes).forEach(prayer => { pm.expect(prayer).to.have.all.keys(\"azaan\", \"jamaat\", \"isAzaanEstimated\"); }); }); }"
             ]
           }
         }

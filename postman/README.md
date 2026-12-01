@@ -77,3 +77,7 @@ upload may have `ocr.status=unavailable` until the selected OCR provider is conf
 For English, Urdu, Arabic and Hindi, configure `OCR_PROVIDER=google-vision` and
 `GOOGLE_VISION_API_KEY`. Urdu recognition is experimental upstream and always
 requires user review. The request and save payload remain the same for all languages.
+
+Upload image now extracts both azaan and jamaat in one request without `timeType`.
+Check each detected candidate’s `type` (`azaan`, `jamaat`, or null). Ambiguous
+columns and missing values require manual review; no second time is fabricated.

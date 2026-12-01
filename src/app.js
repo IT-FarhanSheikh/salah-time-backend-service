@@ -28,7 +28,7 @@ export function buildApp(repository, google, images, { apiToken = process.env.AP
   app.post('/v1/images', {
     schema: { querystring: {
       type: 'object', additionalProperties: false,
-      properties: { extractTimings: { type: 'boolean', default: true }, timeType: { type: 'string', enum: ['azaan', 'jamaat'], default: 'jamaat' } },
+      properties: { extractTimings: { type: 'boolean', default: true }, timeType: { type: 'string', enum: ['azaan', 'jamaat'], description: 'Deprecated; both timing types are extracted automatically' } },
     } },
   }, async (request, reply) => {
     reply.header('Cache-Control', 'no-store');
@@ -64,7 +64,7 @@ export function buildApp(repository, google, images, { apiToken = process.env.AP
       let ocr;
       try {
         if (!prayerOcr) throw new Error('OCR service is not configured');
-        ocr = await prayerOcr.extract({ imageId: uploaded.imageId, contentType: detected.mime, timeType: request.query.timeType });
+        ocr = await prayerOcr.extract({ imageId: uploaded.imageId, contentType: detected.mime });
         if (ocr.draft) ocr.draft.imageUrl = uploaded.url;
       } catch (error) {
         // Keep a successfully stored image usable even if OCR is unavailable.

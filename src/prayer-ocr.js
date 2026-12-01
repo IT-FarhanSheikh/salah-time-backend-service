@@ -39,67 +39,139 @@ function normalizedTime(match, prayer) {
   return { time: `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`, periodInferred };
 }
 
-// Geometry joins split OCR lines by row. Only explicit prayer labels anchor times;
-// dates, the main clock, and other unlabelled numbers are never used as timings.
-export function parsePrayerBlocks(blocks, { timeType = 'jamaat', provider = 'google-vision' } = {}) {
-  const lines = blocks.filter(block => block.BlockType === 'LINE' && typeof block.Text === 'string');
-  const rows = lines.flatMap(line => {
-    const names = Object.keys(LABELS).filter(name => LABELS[name].test(normalizeText(line.Text)));
-    return names.length === 1 ? [{ prayer: names[0], line }] : [];
+const TYPE_NAMES = {
+  azaan: ['azaan', 'azan', 'adhan', 'adhaan', 'اذان', 'أذان', 'الاذان', 'الأذان', 'अजान'],
+  jamaat: ['jamaat', 'jamat', 'jamaah', 'iqamah', 'iqama', 'جماعت', 'جماعة', 'الجماعة', 'اقامة', 'إقامة', 'الاقامة', 'الإقامة', 'जमात', 'जमाअत', 'इकामत'],
+};
+const TYPE_LABELS = Object.fromEntries(Object.entries(TYPE_NAMES).map(([type, names]) => [
+  type, new RegExp(`(?<![\\p{L}\\p{M}])(?:${names.map(normalizeText).join('|')})(?![\\p{L}\\p{M}])`, 'iu'),
+]));
+const boxOf = item => item.Geometry?.BoundingBox;
+const centerX = box => box.Left + box.Width / 2;
+const centerY = box => box.Top + box.Height / 2;
+
+function lineParts(line) {
+  let offset = 0;
+  return (line.Words?.length ? line.Words : [line]).map(word => {
+    const text = normalizeText(word.Text);
+    const part = { text, start: offset, end: offset + text.length, box: boxOf(word), confidence: word.Confidence ?? 0 };
+    offset += text.length + 1;
+    return part;
   });
+}
+
+function nearestRow(line, rows) {
+  const own = rows.find(row => row.lines.includes(line));
+  if (own) return own;
+  const box = boxOf(line);
+  if (!box) return null;
+  const neighbors = rows.flatMap(row => {
+    if (!row.box || row.page !== (line.Page ?? 1)) return [];
+    const distance = Math.abs(centerY(box) - centerY(row.box));
+    const tolerance = Math.min(0.035, Math.max(0.012, Math.max(box.Height, row.box.Height) * 0.65));
+    return distance <= tolerance ? [{ row, distance }] : [];
+  }).sort((a, b) => a.distance - b.distance);
+  if (neighbors.length > 1 && neighbors[1].distance - neighbors[0].distance <= 0.005) return null;
+  return neighbors[0]?.row ?? null;
+}
+
+function columnType(box, page, headers) {
+  if (!box) return null;
+  const above = headers.filter(header => header.page === page && header.box &&
+    header.box.Top + header.box.Height <= box.Top + 0.005);
+  if (!above.length) return null;
+  const latest = Math.max(...above.map(header => centerY(header.box)));
+  const candidates = above.filter(header => latest - centerY(header.box) <= 0.025)
+    .map(header => ({ ...header, distance: Math.abs(centerX(header.box) - centerX(box)) }))
+    .filter(header => header.distance <= Math.min(0.18, Math.max(0.04, (header.box.Width + box.Width) / 2)))
+    .sort((a, b) => a.distance - b.distance);
+  const first = candidates[0];
+  if (!first || candidates.some(header => header.type !== first.type && header.distance - first.distance <= 0.02)) return null;
+  return first;
+}
+
+// Read each field independently. Neither column order nor time order establishes
+// azaan/jamaat: classification requires an inline label or a column heading.
+export function parsePrayerBlocks(blocks, { provider = 'google-vision' } = {}) {
+  const indexed = new Map(blocks.map(block => [block.Id, block]));
+  const lines = blocks.filter(block => block.BlockType === 'LINE' && typeof block.Text === 'string')
+    .map(line => ({ ...line, Words: line.Words ?? (line.Relationships ?? [])
+      .filter(link => link.Type === 'CHILD').flatMap(link => link.Ids.map(id => indexed.get(id)))
+      .filter(word => word?.BlockType === 'WORD') }));
+  const rows = [];
+  const headers = [];
+  for (const line of lines) {
+    for (const part of lineParts(line)) {
+      for (const [type, pattern] of Object.entries(TYPE_LABELS)) {
+        if (pattern.test(part.text)) headers.push({ type, box: part.box, page: line.Page ?? 1, confidence: part.confidence });
+      }
+    }
+    const names = Object.keys(LABELS).filter(name => LABELS[name].test(normalizeText(line.Text)));
+    if (names.length !== 1) continue;
+    const prayer = names[0];
+    const label = lineParts(line).find(part => LABELS[prayer].test(part.text));
+    const box = label?.box ?? boxOf(line);
+    const duplicate = box && rows.find(row => row.prayer === prayer && row.page === (line.Page ?? 1) && row.box &&
+      Math.abs(centerY(row.box) - centerY(box)) <= 0.012);
+    if (duplicate) duplicate.lines.push(line);
+    else rows.push({ prayer, box, page: line.Page ?? 1, confidence: label?.confidence ?? line.Confidence ?? 0, lines: [line] });
+  }
   const candidates = new Map(Object.keys(LABELS).map(name => [name, []]));
   for (const line of lines) {
-    const box = line.Geometry?.BoundingBox;
-    const matches = [...normalizeText(line.Text).matchAll(TIME_PATTERN)];
-    if (!matches.length) continue;
-    const ownRow = rows.find(row => row.line === line);
-    let row = ownRow;
-    if (!row && box) {
-      const neighbors = rows.flatMap(candidate => {
-        const label = candidate.line.Geometry?.BoundingBox;
-        if (!label || (candidate.line.Page ?? 1) !== (line.Page ?? 1)) return [];
-        const distance = Math.abs(box.Top + box.Height / 2 - label.Top - label.Height / 2);
-        const tolerance = Math.min(0.035, Math.max(0.012, Math.max(box.Height, label.Height) * 0.65));
-        return distance <= tolerance ? [{ ...candidate, distance }] : [];
-      }).sort((a, b) => a.distance - b.distance);
-      // Equally close rows are ambiguous; leave them for manual entry.
-      if (neighbors.length === 1 || (neighbors[1]?.distance - neighbors[0]?.distance > 0.005)) row = neighbors[0];
-    }
+    const row = nearestRow(line, rows);
     if (!row) continue;
-    for (const match of matches) {
+    const parts = lineParts(line);
+    const text = parts.map(part => part.text).join(' ');
+    const matches = [...text.matchAll(TIME_PATTERN)];
+    const inline = Object.entries(TYPE_LABELS).flatMap(([type, pattern]) =>
+      [...text.matchAll(new RegExp(pattern.source, 'giu'))].map(match => ({ type, start: match.index, end: match.index + match[0].length })));
+    // Inline labels are prefixes: "Azan 05:00 Jamaat 05:15". A header row
+    // containing both labels is handled using word geometry instead.
+    const prefixLabels = matches.length && inline.some(label => label.end <= matches[0].index);
+    for (const [index, match] of matches.entries()) {
       const value = normalizedTime(match, row.prayer);
-      if (value) candidates.get(row.prayer).push({
-        ...value, rawText: line.Text,
-        confidence: Math.min(line.Confidence ?? 0, row.line.Confidence ?? 0),
-      });
+      if (!value) continue;
+      const words = parts.filter(part => part.start < match.index + match[0].length && part.end > match.index);
+      const previousEnd = index ? matches[index - 1].index + matches[index - 1][0].length : 0;
+      const labels = prefixLabels ? inline.filter(label => label.start >= previousEnd && label.end <= match.index) : [];
+      let classification = labels.length === 1 ? { type: labels[0].type, confidence: Math.min(...parts
+        .filter(part => part.start < labels[0].end && part.end > labels[0].start).map(part => part.confidence)) } : null;
+      // Do not use a whole-line box to position two separate times.
+      if (!classification && (line.Words.length || matches.length === 1)) {
+        classification = columnType(words[0]?.box, row.page, headers);
+      }
+      candidates.get(row.prayer).push({ ...value, row, type: classification?.type ?? null, rawText: line.Text,
+        confidence: Math.min(row.confidence, ...words.map(word => word.confidence), classification?.confidence ?? 100) });
     }
   }
 
-  const warnings = [`Single-column times are assigned to ${timeType}; confirm the time type before saving.`];
-  const prayerTimes = Object.fromEntries(PRAYERS.map(prayer => [prayer, { azaan: null, jamaat: null, isAzaanEstimated: false }]));
-  const jummaTimes = [];
-  const detectedTimes = {};
-  let recognized = 0;
-  for (const [prayer, values] of candidates) {
-    detectedTimes[prayer] = values;
-    const unique = [...new Set(values.map(value => value.time))];
-    if (unique.length !== 1) {
-      warnings.push(unique.length ? `Multiple ${prayer} times detected; choose the correct values manually.` : `No readable ${prayer} time found.`);
-      continue;
-    }
-    const confidence = Math.min(...values.map(value => value.confidence));
-    if (confidence < 90) {
-      warnings.push(`${prayer} OCR confidence is below 90%; enter or confirm its detected time manually.`);
-      continue;
+  const warnings = [];
+  const emptyPrayer = () => ({ azaan: null, jamaat: null, isAzaanEstimated: false });
+  function fields(prayer, values) {
+    const result = emptyPrayer();
+    if (!values.length) warnings.push(`No readable ${prayer} time found.`);
+    if (values.some(value => !value.type)) warnings.push(`${prayer}: azaan/jamaat labels are unclear; classify the detected times manually.`);
+    for (const type of ['azaan', 'jamaat']) {
+      const typed = values.filter(value => value.type === type);
+      const unique = [...new Set(typed.map(value => value.time))];
+      if (unique.length > 1) warnings.push(`Multiple ${prayer} ${type} times detected; choose the correct value manually.`);
+      else if (unique.length === 1) {
+        if (Math.min(...typed.map(value => value.confidence)) < 90) warnings.push(`${prayer} ${type} OCR confidence is below 90%; confirm it manually.`);
+        else result[type] = unique[0];
+      }
     }
     if (values.some(value => value.periodInferred)) warnings.push(`${prayer}: AM/PM was inferred from the prayer name; confirm the 24-hour time.`);
-    const value = { azaan: null, jamaat: null, isAzaanEstimated: false, [timeType]: unique[0] };
-    if (prayer === 'jumma') jummaTimes.push({ sequence: 1, ...value });
-    else { prayerTimes[prayer] = value; recognized++; }
+    return result;
   }
+  const prayerTimes = Object.fromEntries(PRAYERS.map(prayer => [prayer, fields(prayer, candidates.get(prayer))]));
+  const friday = candidates.get('jumma');
+  const jummaRows = [...new Set(friday.map(value => value.row))].sort((a, b) => (a.box?.Top ?? 0) - (b.box?.Top ?? 0));
+  const jummaTimes = jummaRows.map((row, index) => ({ sequence: index + 1, ...fields('jumma', friday.filter(value => value.row === row)) }));
+  const complete = [...Object.values(prayerTimes), ...jummaTimes].every(value => value.azaan && value.jamaat);
+  const detectedTimes = Object.fromEntries([...candidates].map(([prayer, values]) => [prayer, values.map(({ row, ...value }) => value)]));
   return {
-    provider, status: recognized === 5 ? 'completed' : (recognized || jummaTimes.length) ? 'partial' : 'no_timings',
-    requiresReview: true, timeType, detectedTimes, warnings,
+    provider, status: complete ? 'completed' : [...candidates.values()].some(values => values.length) ? 'partial' : 'no_timings',
+    requiresReview: true, detectedTimes, warnings,
     draft: { prayerTimes, jummaTimes, source: 'OCR' },
   };
 }
@@ -126,6 +198,19 @@ function visionBlocks(annotation) {
             Text: words.map(word => (word.symbols ?? []).map(symbol => symbol.text ?? '').join('')).join(' '),
             Confidence: Math.min(...words.map(word => word.confidence ?? 0)) * 100,
             Geometry: box ? { BoundingBox: box } : undefined,
+            Words: words.map(word => {
+              const points = word.boundingBox?.vertices ?? [];
+              const x = points.map(point => point.x ?? 0), y = points.map(point => point.y ?? 0);
+              return {
+                Text: (word.symbols ?? []).map(symbol => symbol.text ?? '').join(''),
+                Confidence: (word.confidence ?? 0) * 100,
+                Geometry: points.length ? { BoundingBox: {
+                  Left: Math.min(...x) / page.width, Top: Math.min(...y) / page.height,
+                  Width: (Math.max(...x) - Math.min(...x)) / page.width,
+                  Height: (Math.max(...y) - Math.min(...y)) / page.height,
+                } } : undefined,
+              };
+            }),
           });
           words = [];
         };
@@ -149,7 +234,7 @@ export function createPrayerOcr({
   fetchImpl = fetch,
 } = {}) {
   return {
-    async extract({ imageId, contentType, timeType = 'jamaat' }) {
+    async extract({ imageId, contentType }) {
       if (!['image/jpeg', 'image/png'].includes(contentType)) {
         return { status: 'unsupported_format', requiresReview: true, draft: null, warnings: ['Use JPEG or PNG for prayer-time extraction; the original image was uploaded.'] };
       }
@@ -170,14 +255,14 @@ export function createPrayerOcr({
         const result = body.responses?.[0];
         if (!result || result.error) throw new Error('Cloud Vision extraction failed');
         const blocks = visionBlocks(result.fullTextAnnotation);
-        return parsePrayerBlocks(blocks, { timeType, provider: 'google-vision' });
+        return parsePrayerBlocks(blocks, { provider: 'google-vision' });
       }
       if (provider !== 'textract') throw new Error('Unsupported OCR_PROVIDER');
       const result = await textract.send(new DetectDocumentTextCommand({
         Document: { S3Object: { Bucket: bucket, Name: `clock-images/${imageId}` } },
       }), { abortSignal: AbortSignal.timeout(10000) });
       if (!Array.isArray(result.Blocks)) throw new Error('Invalid OCR response');
-      const parsed = parsePrayerBlocks(result.Blocks, { timeType });
+      const parsed = parsePrayerBlocks(result.Blocks, { provider: 'aws-textract' });
       parsed.warnings.push('Textract does not list Urdu support; configure Google Cloud Vision for Urdu boards.');
       return parsed;
     },

@@ -66,7 +66,7 @@ test('upload returns a reviewable OCR draft with the stored image URL without wr
   const app = buildApp({ savePrayerSchedule: () => assert.fail('Must wait for user review') }, google, storage, {
     apiToken: 'test-token',
     prayerOcr: { extract: async input => {
-      assert.deepEqual(input, { imageId, contentType: 'image/jpeg', timeType: 'azaan' });
+      assert.deepEqual(input, { imageId, contentType: 'image/jpeg' });
       return { status: 'partial', requiresReview: true, draft: { prayerTimes: { fajr: { azaan: '05:25', jamaat: null, isAzaanEstimated: false } }, jummaTimes: [], source: 'OCR' } };
     } },
   });

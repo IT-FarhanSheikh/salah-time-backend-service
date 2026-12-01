@@ -7,14 +7,14 @@ const line = (Text, Top, Left = 0.3, Confidence = 99) => ({
   Geometry: { BoundingBox: { Top, Left, Height: 0.03, Width: 0.2 } },
 });
 // Synthetic OCR output using the visible times in the supplied clock example.
-const clock = [line('5:53:49', 0.1), line('10.10.2025', 0.2),
+const clock = [line('JAMAAT', 0.25, 0.5), line('5:53:49', 0.1), line('10.10.2025', 0.2),
   ...[['FAJR', '5.25'], ['ZUHAR', '12.35'], ['ASR', '4.45'], ['MAGRIB', '6.19'], ['ISHA', '7.35'], ['JUMA', '1.10']]
     .flatMap(([name, time], index) => [line(name, 0.3 + index * 0.08), line(time, 0.3 + index * 0.08, 0.5)]),
   line('START 6.15 END 6.18', 0.86)];
 
 test('joins prayer labels with digital clock times and flags AM/PM and classification assumptions', () => {
   const result = parsePrayerBlocks(clock);
-  assert.equal(result.status, 'completed');
+  assert.equal(result.status, 'partial');
   assert.equal(result.requiresReview, true);
   assert.deepEqual(Object.values(result.draft.prayerTimes).map(prayer => prayer.jamaat), ['05:25', '12:35', '16:45', '18:19', '19:35']);
   assert.equal(result.draft.jummaTimes[0].jamaat, '13:10');
@@ -25,7 +25,7 @@ test('joins prayer labels with digital clock times and flags AM/PM and classific
 });
 
 test('preserves explicit AM/PM and 24-hour times and accepts azaan time type', () => {
-  const result = parsePrayerBlocks([line('Fajr 05:15 AM', 0.2), line('ASR 16:45', 0.4), line('ISHA 8:10 PM', 0.6)], { timeType: 'azaan' });
+  const result = parsePrayerBlocks([line('Fajr Azaan 05:15 AM', 0.2), line('ASR Azaan 16:45', 0.4), line('ISHA Azaan 8:10 PM', 0.6)], {});
   assert.equal(result.status, 'partial');
   assert.equal(result.draft.prayerTimes.fajr.azaan, '05:15');
   assert.equal(result.draft.prayerTimes.asr.azaan, '16:45');
@@ -35,11 +35,11 @@ test('preserves explicit AM/PM and 24-hour times and accepts azaan time type', (
 
 test('does not populate low-confidence, conflicting, unlabelled, invalid or cross-page values', () => {
   const result = parsePrayerBlocks([
-    line('FAJR 5:25', 0.1, 0.3, 70), line('ASR 4:45 5:00', 0.3),
+    line('FAJR Azaan 5:25', 0.1, 0.3, 70), line('ASR Azaan 4:45 Azaan 5:00', 0.3),
     line('ISHA 25:99', 0.5), line('6:19', 0.7),
     line('DHUHR', 0.9), { ...line('12:35', 0.9), Page: 2 },
   ]);
-  assert.equal(result.status, 'no_timings');
+  assert.equal(result.status, 'partial');
   assert.ok(Object.values(result.draft.prayerTimes).every(value => value.azaan === null && value.jamaat === null));
   assert.equal(result.detectedTimes.fajr[0].time, '05:25');
   assert.ok(result.warnings.some(value => value.includes('below 90%')));
@@ -58,7 +58,7 @@ test('uses the trusted S3 key and bounds the Textract call', async () => {
     },
   } });
   const result = await ocr.extract({ imageId: 'image-id', contentType: 'image/jpeg' });
-  assert.equal(result.status, 'completed');
+  assert.equal(result.status, 'partial');
   assert.equal(calls, 1);
   assert.equal((await ocr.extract({ imageId: 'image-id', contentType: 'image/heic' })).status, 'unsupported_format');
   assert.equal(calls, 1);
@@ -82,10 +82,10 @@ test('normalizes English, Arabic, Urdu and Hindi prayer names and digit scripts'
     [['फ़ज्र', '५:२५'], ['ज़ुहर', '१२:३५'], ['अस्र', '४:४५'], ['मग़रिब', '६:१९'], ['इशा', '७:३५'], ['जुम्मा', '१:१०']],
   ];
   for (const board of boards) {
-    const result = parsePrayerBlocks(board.flatMap(([label, time], index) => [
+    const result = parsePrayerBlocks([line('JAMAAT', 0.03, 0.4), ...board.flatMap(([label, time], index) => [
       line(label, 0.1 + index * 0.1, 0.7), line(time, 0.1 + index * 0.1, 0.4),
-    ]));
-    assert.equal(result.status, 'completed', board[0][0]);
+    ])]);
+    assert.equal(result.status, 'partial', board[0][0]);
     assert.deepEqual(Object.values(result.draft.prayerTimes).map(value => value.jamaat), ['05:25', '12:35', '16:45', '18:19', '19:35']);
     assert.equal(result.draft.jummaTimes[0].jamaat, '13:10');
     assert.equal(result.requiresReview, true);
@@ -94,10 +94,10 @@ test('normalizes English, Arabic, Urdu and Hindi prayer names and digit scripts'
 
 test('handles mixed scripts, local AM/PM markers, RTL controls and Unicode word boundaries', () => {
   const result = parsePrayerBlocks([
-    line('فجر Fajr ۰۵:۲۵ صبح', 0.1),
-    line('الظهر ١٢:٣٥ م', 0.3),
-    line('अस्र ०४:४५ अपराह्न', 0.5),
-    line('ISHA \u200f۷:۳۵\u200e PM', 0.7),
+    line('فجر Fajr جماعت ۰۵:۲۵ صبح', 0.1),
+    line('الظهر إقامة ١٢:٣٥ م', 0.3),
+    line('अस्र जमात ०४:४५ अपराह्न', 0.5),
+    line('ISHA Jamaat \u200f۷:۳۵\u200e PM', 0.7),
     line('notfajrword 05:55', 0.9),
   ]);
   assert.equal(result.draft.prayerTimes.fajr.jamaat, '05:25');
@@ -105,7 +105,7 @@ test('handles mixed scripts, local AM/PM markers, RTL controls and Unicode word 
   assert.equal(result.draft.prayerTimes.asr.jamaat, '16:45');
   assert.equal(result.draft.prayerTimes.isha.jamaat, '19:35');
   assert.equal(result.detectedTimes.fajr.length, 1);
-  assert.equal(result.detectedTimes.fajr[0].rawText, 'فجر Fajr ۰۵:۲۵ صبح');
+  assert.equal(result.detectedTimes.fajr[0].rawText, 'فجر Fajr جماعت ۰۵:۲۵ صبح');
   assert.ok(Object.values(result.detectedTimes).flat().every(value => !value.periodInferred));
 });
 
@@ -131,7 +131,7 @@ test('Cloud Vision requests all four languages with a trusted image URL and keep
       assert.deepEqual(request.imageContext.languageHints, ['en', 'ur', 'ar', 'hi']);
       assert.deepEqual(request.features, [{ type: 'DOCUMENT_TEXT_DETECTION' }]);
       assert.equal(request.image.source.imageUri, 'https://clock-bucket.s3.ap-southeast-2.amazonaws.com/clock-images/id');
-      return Response.json(visionResponse([visionWord('فجر', 700, 100), visionWord('۵:۲۵', 400, 100)]));
+      return Response.json(visionResponse([visionWord('جماعت', 400, 30), visionWord('فجر', 700, 100), visionWord('۵:۲۵', 400, 100)]));
     },
   });
   const result = await ocr.extract({ imageId: 'id', contentType: 'image/jpeg' });
@@ -145,7 +145,7 @@ test('Vision combines inline words and leaves low-confidence values for review',
   const ocr = createPrayerOcr({ region: 'ap-southeast-2', bucket: 'clock-bucket',
     provider: 'google-vision', visionApiKey: 'key',
     fetchImpl: async () => Response.json(visionResponse([
-      visionWord('फ़ज्र', 200, 100, false), visionWord('५:२५', 400, 100),
+      visionWord('JAMAAT', 400, 30), visionWord('फ़ज्र', 200, 100, false), visionWord('५:२५', 400, 100),
       visionWord('عصر', 700, 400), visionWord('۴:۴۵', 400, 400, true, 0.7),
     ])),
   });
@@ -170,4 +170,79 @@ test('Vision handles no text and rejects upstream failures or missing credential
   }
   const unconfigured = createPrayerOcr({ ...options, visionApiKey: '', fetchImpl: () => assert.fail('Missing key') });
   await assert.rejects(unconfigured.extract({ imageId: 'id', contentType: 'image/jpeg' }));
+});
+
+const dailyPairs = [['05:00', '05:15'], ['12:30', '13:00'], ['16:00', '16:15'], ['18:05', '18:10'], ['19:30', '19:45']];
+function dualBoard(names, headings, reversed = false) {
+  const azaanX = reversed ? 0.7 : 0.35;
+  const jamaatX = reversed ? 0.35 : 0.7;
+  return [line(headings[0], 0.1, azaanX), line(headings[1], 0.1, jamaatX),
+    ...names.flatMap((name, index) => [line(name, 0.25 + index * 0.1, 0.05),
+      line(dailyPairs[index][0], 0.25 + index * 0.1, azaanX),
+      line(dailyPairs[index][1], 0.25 + index * 0.1, jamaatX)])];
+}
+
+test('extracts both azaan and jamaat with multilingual headings and reversed RTL columns', () => {
+  for (const [names, headings, reversed] of [
+    [['FAJR', 'DHUHR', 'ASR', 'MAGHRIB', 'ISHA'], ['AZAAN', 'JAMAAT'], false],
+    [['الفجر', 'الظهر', 'العصر', 'المغرب', 'العشاء'], ['أذان', 'إقامة'], true],
+    [['فجر', 'ظہر', 'عصر', 'مغرب', 'عشاء'], ['اذان', 'جماعت'], true],
+    [['फ़ज्र', 'ज़ुहर', 'अस्र', 'मग़रिब', 'इशा'], ['अज़ान', 'जमाअत'], false],
+  ]) {
+    const result = parsePrayerBlocks(dualBoard(names, headings, reversed));
+    assert.equal(result.status, 'completed', names[0]);
+    assert.deepEqual(Object.values(result.draft.prayerTimes).map(value => [value.azaan, value.jamaat]), dailyPairs);
+    assert.ok(result.detectedTimes.fajr.some(value => value.type === 'azaan'));
+    assert.ok(result.detectedTimes.fajr.some(value => value.type === 'jamaat'));
+    assert.equal(result.timeType, undefined);
+  }
+});
+
+test('extracts explicit inline labels without choosing one timeType', () => {
+  const result = parsePrayerBlocks([line('Fajr Azaan 05:00 Jamaat 05:15', 0.3),
+    line('ASR اذان ٤:٠٠ جماعت ٤:١٥', 0.5)]);
+  assert.deepEqual(result.draft.prayerTimes.fajr, { azaan: '05:00', jamaat: '05:15', isAzaanEstimated: false });
+  assert.deepEqual(result.draft.prayerTimes.asr, { azaan: '16:00', jamaat: '16:15', isAzaanEstimated: false });
+});
+
+test('keeps unlabelled times unclassified and never fabricates the other field', () => {
+  const result = parsePrayerBlocks([line('Fajr 05:00 05:15', 0.3), line('ASR 16:15', 0.5)], { timeType: 'jamaat' });
+  assert.deepEqual(result.draft.prayerTimes.fajr, { azaan: null, jamaat: null, isAzaanEstimated: false });
+  assert.equal(result.draft.prayerTimes.asr.jamaat, null);
+  assert.equal(result.detectedTimes.fajr.length, 2);
+  assert.ok(result.detectedTimes.fajr.every(value => value.type === null));
+  assert.ok(result.warnings.some(value => value.includes('labels are unclear')));
+});
+
+test('separates both fields for multiple Jumma congregations', () => {
+  const result = parsePrayerBlocks([
+    ...dualBoard(['FAJR', 'DHUHR', 'ASR', 'MAGHRIB', 'ISHA'], ['AZAAN', 'JAMAAT']),
+    line('Jumma 1', 0.8, 0.05), line('12:45', 0.8, 0.35), line('13:15', 0.8, 0.7),
+    line('Jumma 2', 0.9, 0.05), line('13:45', 0.9, 0.35), line('14:00', 0.9, 0.7),
+  ]);
+  assert.deepEqual(result.draft.jummaTimes, [
+    { sequence: 1, azaan: '12:45', jamaat: '13:15', isAzaanEstimated: false },
+    { sequence: 2, azaan: '13:45', jamaat: '14:00', isAzaanEstimated: false },
+  ]);
+});
+
+test('rejects a conflicting field while preserving the other recognized time', () => {
+  const result = parsePrayerBlocks([line('Fajr Azaan 05:00 Azaan 05:05 Jamaat 05:15', 0.3)]);
+  assert.equal(result.draft.prayerTimes.fajr.azaan, null);
+  assert.equal(result.draft.prayerTimes.fajr.jamaat, '05:15');
+  assert.ok(result.warnings.some(value => value.includes('Multiple fajr azaan')));
+});
+
+test('Vision word geometry separates merged row/heading lines and field confidence', async () => {
+  const ocr = createPrayerOcr({ region: 'ap-southeast-2', bucket: 'bucket', provider: 'google-vision', visionApiKey: 'key',
+    fetchImpl: async () => Response.json(visionResponse([
+      visionWord('AZAAN', 350, 30, false), visionWord('JAMAAT', 700, 30),
+      visionWord('FAJR', 50, 200, false), visionWord('05:00', 350, 200, false), visionWord('05:15', 700, 200, true, 0.7),
+    ])),
+  });
+  const result = await ocr.extract({ imageId: 'id', contentType: 'image/jpeg' });
+  assert.equal(result.draft.prayerTimes.fajr.azaan, '05:00');
+  assert.equal(result.draft.prayerTimes.fajr.jamaat, null);
+  assert.equal(result.detectedTimes.fajr.find(value => value.type === 'azaan').confidence, 99);
+  assert.ok(result.warnings.some(value => value.includes('jamaat OCR confidence')));
 });

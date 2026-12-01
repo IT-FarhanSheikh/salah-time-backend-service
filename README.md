@@ -170,14 +170,14 @@ existing GET, POST, OPTIONS methods, origins, and allowed headers.
 
 ## Extract prayer times from a clock image
 
-`POST /v1/images?extractTimings=true&timeType=jamaat` now uploads the image to S3,
+`POST /v1/images?extractTimings=true` now uploads the image to S3,
 then runs the configured OCR provider on that server-generated object.
 Use Google Cloud Vision for English, Urdu, Arabic and Hindi; Textract remains
 available for existing deployments. Existing `imageId` and `url` fields are preserved; `ocr` is added to the
 response. Authentication, file sniffing and the 8 MiB limit still apply.
 
 ```sh
-curl -X POST "$BASE_URL/v1/images?timeType=jamaat" \
+curl -X POST "$BASE_URL/v1/images?extractTimings=true" \
   -H "Authorization: Bearer $API_TOKEN" \
   -F 'image=@clock.jpg'
 ```
@@ -192,19 +192,18 @@ Example response (abbreviated; the draft contains all five prayers):
     "status": "completed",
     "provider": "google-vision",
     "requiresReview": true,
-    "timeType": "jamaat",
     "draft": {
       "prayerTimes": {
-        "fajr": { "azaan": null, "jamaat": "05:25", "isAzaanEstimated": false }
+        "fajr": { "azaan": "05:00", "jamaat": "05:15", "isAzaanEstimated": false }
       },
-      "jummaTimes": [{ "sequence": 1, "azaan": null, "jamaat": "13:10", "isAzaanEstimated": false }],
+      "jummaTimes": [{ "sequence": 1, "azaan": "13:00", "jamaat": "13:10", "isAzaanEstimated": false }],
       "source": "OCR",
       "imageUrl": "https://your-bucket.s3.ap-southeast-2.amazonaws.com/clock-images/generated-uuid"
     },
     "detectedTimes": {
-      "fajr": [{ "rawText": "5.25", "time": "05:25", "periodInferred": true, "confidence": 99 }]
+      "fajr": [{ "rawText": "05:00", "time": "05:00", "type": "azaan", "periodInferred": true, "confidence": 99 }]
     },
-    "warnings": ["Confirm the time type and inferred AM/PM before saving."]
+    "warnings": ["Confirm inferred AM/PM and the extracted times before saving."]
   }
 }
 ```
@@ -227,16 +226,27 @@ nukta variants, and RTL formatting marks are normalized for matching. Original
 OCR line text is retained as `detectedTimes.*[].rawText` for review; extracted
 content is treated as data and never executed or fed to an agent.
 
-Single-column times are assigned to `jamaat` by default; pass `timeType=azaan` if
-appropriate. Twelve-hour values without AM/PM use prayer-name assumptions and
-carry a review warning. Missing, conflicting or <90% confidence values stay empty
-in the draft, with detected candidates available for manual review. Two-column
-boards and multiple Jumma values that cannot be distinguished require manual
-correction. Missing azaan times and unreadable LED digits are never guessed.
-Confidence comes from the OCR provider, not a calibrated probability that the
-resulting prayer schedule is correct.
+Azaan and jamaat are extracted together. No `timeType` selection is required.
+The parser uses explicit inline labels (for example `Fajr Azaan 05:00 Jamaat
+05:15`) or column headings in English, Urdu, Arabic and Hindi. Per-word geometry
+preserves the column of each time even when Vision combines the whole row into
+one OCR line. Column order may be reversed for RTL layouts. Multiple labelled
+Jumma rows return separate sequence entries.
 
-`ocr.status` is `completed`, `partial`, or `no_timings` after extraction. A stored
+A missing or unreadable field remains null. Values without a clear azaan/jamaat
+label remain unclassified in `detectedTimes` (`type: null`) for manual review;
+they are not copied into either draft field. Conflicts and confidence below 90%
+affect only the corresponding field, preserving the other recognized time.
+Twelve-hour values without AM/PM use prayer-name assumptions and carry a review
+warning. No missing azaan time is invented or calculated from jamaat. Confidence
+comes from the OCR provider, not a calibrated probability that the resulting
+prayer schedule is correct. Older `timeType` query values remain accepted for
+compatibility but are ignored.
+
+`ocr.status` is `completed` when both times are populated for all five daily
+prayers and every detected Jumma row. Otherwise it is `partial` when any times
+were detected (including unclassified candidates), or `no_timings` when none were
+detected. A stored
 image still returns HTTP 201 if OCR fails (`unavailable`), with no draft and a
 manual-entry warning. JPEG/PNG support extraction; WebP/HEIC/HEIF remain valid
 uploads but return `unsupported_format`. Convert those images to JPEG/PNG on the
