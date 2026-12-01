@@ -31,7 +31,9 @@ chmod 0750 "$release"
 runuser -u nodeapp -- env npm_config_cache=/opt/nodeapp/npm-cache \
   /usr/local/bin/npm ci --omit=dev --prefix "$release"
 test -f "$release/ecosystem.config.cjs"
-mysql < "$release/sql/001_init.sql"
+for migration in "$release"/sql/*.sql; do
+  mysql < "$migration"
+done
 chown -R root:nodeapp "$release"
 chmod -R g+rX,g-w,o-rwx "$release"
 previous="$(readlink -f /opt/nodeapp/current)"

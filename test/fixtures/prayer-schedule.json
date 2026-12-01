@@ -1,0 +1,19 @@
+{
+  "mosqueId": "MOSQUE_001",
+  "placeId": "ChIJxxxxxxxxxxxxxxxx",
+  "mosqueName": "Example Mosque",
+  "timezone": "Asia/Kolkata",
+  "prayerTimes": {
+    "fajr": { "azaan": "05:00", "jamaat": "05:15", "isAzaanEstimated": true },
+    "dhuhr": { "azaan": "13:15", "jamaat": "13:30", "isAzaanEstimated": false },
+    "asr": { "azaan": "16:30", "jamaat": "16:45", "isAzaanEstimated": false },
+    "maghrib": { "azaan": "18:05", "jamaat": "18:10", "isAzaanEstimated": false },
+    "isha": { "azaan": "19:45", "jamaat": "20:00", "isAzaanEstimated": false }
+  },
+  "jummaTimes": [{ "sequence": 1, "azaan": "13:00", "jamaat": "13:30", "isAzaanEstimated": true }],
+  "effectiveFrom": "2026-12-01",
+  "effectiveUntil": null,
+  "source": "OCR",
+  "imageUrl": null,
+  "remarks": null
+}

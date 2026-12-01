@@ -1,4 +1,6 @@
 import mysql from 'mysql2/promise';
+import { randomUUID } from 'node:crypto';
+import { isScheduleActive, ScheduleError } from './prayer-schedules.js';
 
 export function createPool() {
   return mysql.createPool({
@@ -14,7 +16,73 @@ export function createPool() {
 }
 
 export function createMosqueRepository(pool) {
+  async function attachSchedules(mosques) {
+    if (!mosques.length) return mosques;
+    const placeholders = mosques.map(() => '?').join(',');
+    const [rows] = await pool.execute(
+      `SELECT mosque_id, schedule FROM mosque_prayer_schedules
+       WHERE mosque_id IN (${placeholders})
+         AND effective_from <= DATE_ADD(UTC_DATE(), INTERVAL 1 DAY)
+         AND (effective_until IS NULL OR effective_until >= DATE_SUB(UTC_DATE(), INTERVAL 1 DAY))
+       ORDER BY effective_from DESC`, mosques.map(mosque => mosque.mosqueId),
+    );
+    const schedules = new Map();
+    for (const row of rows) {
+      const schedule = typeof row.schedule === 'string' ? JSON.parse(row.schedule) : row.schedule;
+      if (!schedules.has(row.mosque_id) && isScheduleActive(schedule)) schedules.set(row.mosque_id, schedule);
+    }
+    return mosques.map(mosque => {
+      const schedule = schedules.get(mosque.mosqueId);
+      return { ...mosque, timingAvailable: Boolean(schedule), prayerSchedule: schedule ? {
+        ...schedule, mosqueId: mosque.mosqueId, placeId: mosque.placeId?.startsWith('community:') ? null : (mosque.placeId ?? null),
+      } : null };
+    });
+  }
+
   return {
+    async savePrayerSchedule(input) {
+      const connection = await pool.getConnection();
+      try {
+        await connection.beginTransaction();
+        const [matches] = await connection.execute(
+          'SELECT id, google_place_id FROM mosques WHERE id = ? OR google_place_id = ? FOR UPDATE',
+          [input.mosqueId ?? null, input.placeId ?? null],
+        );
+        if (matches.length > 1) throw new ScheduleError('mosqueId and placeId identify different mosques', 409);
+        let mosque = matches[0];
+        if (mosque) {
+          if ((input.mosqueId && input.mosqueId !== mosque.id) ||
+              (input.placeId && mosque.google_place_id && input.placeId !== mosque.google_place_id)) {
+            throw new ScheduleError('mosqueId and placeId do not match', 409);
+          }
+          if (input.placeId && !mosque.google_place_id) {
+            await connection.execute('UPDATE mosques SET google_place_id = ? WHERE id = ?', [input.placeId, mosque.id]);
+            mosque.google_place_id = input.placeId;
+          }
+        } else {
+          if (!input.placeId) throw new ScheduleError('Mosque not found; provide a Google placeId to create a timing record', 404);
+          mosque = { id: input.mosqueId ?? randomUUID(), google_place_id: input.placeId };
+          await connection.execute('INSERT INTO mosques (id, google_place_id) VALUES (?, ?)', [mosque.id, mosque.google_place_id]);
+        }
+        const { mosqueId, placeId, ...schedule } = input;
+        schedule.jummaTimes = [...schedule.jummaTimes].sort((a, b) => a.sequence - b.sequence);
+        await connection.execute(
+          `INSERT INTO mosque_prayer_schedules (mosque_id, effective_from, effective_until, schedule)
+           VALUES (?, ?, ?, ?) ON DUPLICATE KEY UPDATE effective_until = ?, schedule = ?`,
+          [mosque.id, schedule.effectiveFrom, schedule.effectiveUntil, JSON.stringify(schedule), schedule.effectiveUntil, JSON.stringify(schedule)],
+        );
+        await connection.commit();
+        return { mosqueId: mosque.id, placeId: mosque.google_place_id, ...schedule };
+      } catch (error) {
+        await connection.rollback();
+        if (['ER_DUP_ENTRY', 'ER_LOCK_DEADLOCK', 'ER_LOCK_WAIT_TIMEOUT'].includes(error.code)) {
+          throw new ScheduleError('Concurrent mosque update; please retry with its existing mosqueId', 409);
+        }
+        throw error;
+      } finally {
+        connection.release();
+      }
+    },
     async findNearby({ lat, lng, radiusKm }) {
       const latDelta = radiusKm / 111.32;
       const lonDelta = radiusKm / (111.32 * Math.max(Math.abs(Math.cos(lat * Math.PI / 180)), 0.000001));
@@ -39,8 +107,7 @@ export function createMosqueRepository(pool) {
       const [rows] = await pool.execute(
         `SELECT * FROM (
           SELECT id, google_place_id, name, address, latitude, longitude,
-            ST_Distance_Sphere(POINT(longitude, latitude), POINT(?, ?)) / 1000 AS distance_km,
-            EXISTS(SELECT 1 FROM prayer_timings WHERE mosque_id = mosques.id) AS timing_available
+            ST_Distance_Sphere(POINT(longitude, latitude), POINT(?, ?)) / 1000 AS distance_km
           FROM mosques
           WHERE latitude BETWEEN ? AND ? ${lonFilter}
         ) AS candidates
@@ -50,7 +117,7 @@ export function createMosqueRepository(pool) {
         [lng, lat, Math.max(-90, lat - latDelta), Math.min(90, lat + latDelta), ...lonParams, radiusKm],
       );
 
-      return rows.map(row => ({
+      return attachSchedules(rows.map(row => ({
         mosqueId: row.id,
         placeId: row.google_place_id ?? `community:${row.id}`,
         name: row.name,
@@ -58,24 +125,19 @@ export function createMosqueRepository(pool) {
         latitude: Number(row.latitude),
         longitude: Number(row.longitude),
         distanceKm: Number(row.distance_km),
-        timingAvailable: Boolean(row.timing_available),
         source: 'community',
         photos: [],
-      }));
+      })));
     },
     async findByPlaceIds(placeIds) {
       if (placeIds.length === 0) return new Map();
       const placeholders = placeIds.map(() => '?').join(',');
       const [rows] = await pool.execute(
-        `SELECT id, google_place_id,
-          EXISTS(SELECT 1 FROM prayer_timings WHERE mosque_id = mosques.id) AS timing_available
-         FROM mosques WHERE google_place_id IN (${placeholders})`,
+        `SELECT id, google_place_id FROM mosques WHERE google_place_id IN (${placeholders})`,
         placeIds,
       );
-      return new Map(rows.map(row => [row.google_place_id, {
-        mosqueId: row.id,
-        timingAvailable: Boolean(row.timing_available),
-      }]));
+      const mosques = await attachSchedules(rows.map(row => ({ mosqueId: row.id, placeId: row.google_place_id })));
+      return new Map(mosques.map(mosque => [mosque.placeId, mosque]));
     },
   };
 }

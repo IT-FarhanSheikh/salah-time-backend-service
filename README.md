@@ -4,7 +4,7 @@ Plain JavaScript Node.js and MySQL API for nearby mosques. It searches community
 
 ## Setup
 
-1. Run `sql/001_init.sql` against MySQL 8.0 or newer.
+1. Run `sql/001_init.sql`, then `sql/002_prayer_schedules.sql` against MySQL 8.0 or newer.
 2. Run `npm install`.
 3. Copy `.env.example` to `.env` and set the MySQL credentials. Set `GOOGLE_PLACES_API_KEY` when available; enable Places API (New) and billing for that key.
 4. Run `npm run dev`.
@@ -40,7 +40,7 @@ Example:
 }
 ```
 
-The `mosques` table can hold a Google Place ID alone, allowing a later clock-image submission to attach timings without copying Google listing data. Name, address, and coordinates may be filled only from independently contributed data. The clock-image upload and submission endpoint are a separate implementation step.
+The `mosques` table can hold a Google Place ID alone, allowing a later clock-image submission to attach timings without copying Google listing data. Name, address, and coordinates may be filled only from independently contributed data. Use the image upload and prayer schedule submission endpoints described below.
 
 The mobile UI must show Google's required attribution when displaying Google-sourced results. A Google-only mosque with timings but no independently contributed location still requires Google discovery to appear in a geographic search. Restrict the server key to Places API (New), set a billing budget and quota, and keep it out of the mobile app.
 
@@ -54,7 +54,7 @@ Send one JPEG, PNG, WebP, HEIC, or HEIF image (up to 8 MB) as the `image` field.
 curl -F 'image=@clock.jpg' http://localhost:3000/v1/images
 ```
 
-`POST /v1/images` returns HTTP 201 with `imageId` and a permanent public S3 `url`. Save the `imageId` with the future timing submission. `GET /v1/images/{imageId}/url` returns the same public URL; it does not check whether the object exists. The existing upload endpoint stores files under `clock-images/`; `mosque-images/` is reserved for mosque photos. URLs remain usable while the objects exist at the same bucket and key.
+`POST /v1/images` returns HTTP 201 with `imageId` and a permanent public S3 `url`. Use the returned URL as `imageUrl` in a prayer schedule submission. `GET /v1/images/{imageId}/url` returns the same public URL; it does not check whether the object exists. The existing upload endpoint stores files under `clock-images/`; `mosque-images/` is reserved for mosque photos. URLs remain usable while the objects exist at the same bucket and key.
 
 ## Public development API
 
@@ -104,3 +104,66 @@ to community records. See [Google Place Photos documentation](https://developers
 
 This photo feature is implemented and tested locally; deployment and live Google
 verification are still pending. No live Google API calls were made by the tests.
+
+## Save mosque prayer times
+
+`PUT /v1/mosques/prayer-times` — bearer authentication and `Content-Type: application/json`.
+Send the complete [example payload](test/fixtures/prayer-schedule.json). The response is
+`200 { "data": { ...savedSchedule } }` with the canonical mosque ID and Place ID.
+This saves reviewed OCR/manual input; it does not extract text from an image or
+calculate estimated times. `isAzaanEstimated` records the submitted flag.
+
+- Supply an existing `mosqueId`, a Google `placeId`, or both. If both are supplied,
+  they must identify the same mosque. For a new Google mosque, omit `mosqueId` and
+  a UUID is generated. `MOSQUE_001` in the example is only an example ID.
+- A new Google link stores only its Place ID in `mosques`. `mosqueName` in the
+  schedule must be independently supplied by the user/OCR, not copied from Google.
+  The API does not fetch Google details when saving.
+- All five prayers are required. Times use local `HH:mm` (24-hour); either azaan or
+  jamaat may be null, but not both. Estimated azaan requires an azaan time.
+- `jummaTimes` supports up to ten congregations with unique sequences (1–10);
+  an empty array is allowed. Returned sequences are sorted.
+- Use an IANA timezone, for example `Asia/Kolkata`. Dates are inclusive and use
+  that timezone. `effectiveUntil: null` means no end date.
+- The same mosque and `effectiveFrom` replace the complete schedule atomically.
+  Overlapping periods are accepted without an error. Nearby results use the
+  active schedule with the latest `effectiveFrom`. Changing `effectiveFrom`
+  creates a distinct period, not a rename.
+- `source` accepts `OCR`, `MANUAL`, or `USER`. `imageUrl` accepts an HTTPS URL or
+  null; use the URL from the image upload API. It is stored as metadata and never
+  fetched by this endpoint. `remarks` accepts up to 2,000 characters or null.
+- Invalid payloads return `400`; an unknown mosque ID without a Place ID returns
+  `404`; conflicting identities or concurrent update conflicts
+  return `409`. Storage failures return a sanitized `503`.
+
+Nearby results include `prayerSchedule` containing the entire saved payload, or
+null when no schedule is active. `timingAvailable` reflects the active schedule.
+The listing's `source` remains `google` or `community`; the schedule has its own
+`source`. Google results are joined by Place ID, including Google-only mosques
+without a stored community location. Both database-only and mixed listings
+include the same schedule shape. Reads batch schedules, avoiding one query per
+mosque. Expired/future schedules are retained and are not shown as current.
+
+### Schema and deployment
+
+Apply `sql/001_init.sql`, then `sql/002_prayer_schedules.sql` with a MySQL schema
+owner before starting this version. `002` is additive and can be rerun. It creates
+`mosque_prayer_schedules`, storing the complete document as native MySQL JSON with
+indexed mosque/effective-date columns. The earlier `prayer_timings` table is left
+intact, but its rows are not read by this version; migrate any legacy timings into
+the new API with explicit timezone/effective dates before upgrading.
+
+The updated `ops/deploy.sh` applies numbered SQL scripts in order. Existing VMs
+must install that updated helper before deploying this version:
+
+```sh
+cd /opt/nodeapp/repo
+git pull --ff-only
+sudo install -m 0750 ops/deploy.sh /usr/local/bin/salah-time-deploy
+sudo salah-time-deploy main
+```
+
+API Gateway HTTP API CORS must allow `PUT` for browser clients. This is included
+in the updated infrastructure `main.tf`; apply the Terraform change separately
+or add `PUT` to the existing API's allowed methods in the AWS console. Keep the
+existing GET, POST, OPTIONS methods, origins, and allowed headers.

@@ -1,4 +1,5 @@
 import Fastify from 'fastify';
+import { ScheduleError, scheduleSchema, validateSchedule } from './prayer-schedules.js';
 import { timingSafeEqual } from 'node:crypto';
 import multipart from '@fastify/multipart';
 import { fileTypeFromBuffer } from 'file-type';
@@ -9,7 +10,7 @@ const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 const IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif']);
 
 export function buildApp(repository, google, images, { apiToken = process.env.API_TOKEN } = {}) {
-  const app = Fastify({ logger: true });
+  const app = Fastify({ logger: true, ajv: { customOptions: { removeAdditional: false } } });
   app.register(multipart, { limits: { files: 1, fields: 0, parts: 1, fileSize: MAX_IMAGE_BYTES } });
 
   app.addHook('onRequest', async (request, reply) => {
@@ -110,6 +111,18 @@ export function buildApp(repository, google, images, { apiToken = process.env.AP
     }
   });
 
+  app.put('/v1/mosques/prayer-times', { schema: { body: scheduleSchema } }, async (request, reply) => {
+    reply.header('Cache-Control', 'no-store');
+    try {
+      validateSchedule(request.body);
+      return { data: await repository.savePrayerSchedule(request.body) };
+    } catch (error) {
+      if (error instanceof ScheduleError) return reply.code(error.statusCode).send({ error: error.message });
+      request.log.error({ err: error }, 'Prayer schedule save failed');
+      return reply.code(503).send({ error: 'Could not save prayer schedule; please retry' });
+    }
+  });
+
   app.get('/v1/mosques/nearby', {
     schema: {
       querystring: {
@@ -125,6 +138,7 @@ export function buildApp(repository, google, images, { apiToken = process.env.AP
       },
     },
   }, async (request, reply) => {
+    reply.header('Cache-Control', 'no-store');
     const query = { ...request.query, radiusKm: request.query.radiusKm ?? 3 };
     const local = await repository.findNearby(query);
     if (local.length && !query.discover) return { data: local, discoverySource: 'database' };
@@ -141,7 +155,6 @@ export function buildApp(repository, google, images, { apiToken = process.env.AP
       });
     }
 
-    reply.header('Cache-Control', 'no-store');
     const links = await repository.findByPlaceIds(discovered.map(mosque => mosque.placeId));
     const byPlaceId = new Map(discovered.map(mosque => {
       const link = links.get(mosque.placeId);
@@ -149,7 +162,8 @@ export function buildApp(repository, google, images, { apiToken = process.env.AP
         ...mosque,
         mosqueId: link.mosqueId,
         timingAvailable: link.timingAvailable,
-      } : mosque];
+        prayerSchedule: link.prayerSchedule ?? null,
+      } : { ...mosque, prayerSchedule: null }];
     }));
     for (const mosque of local) {
       const photos = byPlaceId.get(mosque.placeId)?.photos ?? [];

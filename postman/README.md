@@ -60,3 +60,10 @@ with the image. Photo names can expire; refresh discovery rather than reusing a
 Photo support was tested locally on 1 December 2026: 18 backend tests passed.
 The previously recorded public-gateway verification predates this feature; live
 photo verification still needs deployment and a configured Places API key.
+
+Prayer schedules: open **Prayer schedules (writes to database) → Save mosque
+prayer times**. Replace the example identifiers/name with real user-submitted data
+before sending. Omit `mosqueId` for a new Google mosque. This PUT request stores
+the complete payload in MySQL; subsequent nearby results include the active
+`prayerSchedule`. It requires migration `002_prayer_schedules.sql`. Do not run
+this write folder against the deployed API with placeholder mosque identifiers.

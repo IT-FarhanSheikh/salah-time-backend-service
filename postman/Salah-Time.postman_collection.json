@@ -2,7 +2,7 @@
   "info": {
     "_postman_id": "8085979d-3eb7-4f94-bf6e-db1aa5fb4c18",
     "name": "Salah Time \u2014 Development API",
-    "description": "Sydney API Gateway \u2192 HTTPS Lightsail \u2192 Node.js/MySQL. Select the Sydney Development environment. All /v1 routes require the development bearer token. Health and public S3 images are unauthenticated. Image upload and nearby discovery are implemented; OCR/timing submission is not yet implemented.",
+    "description": "Sydney API Gateway \u2192 HTTPS Lightsail \u2192 Node.js/MySQL. Select the Sydney Development environment. All /v1 routes require the development bearer token. Health and public S3 images are unauthenticated. Image upload, nearby discovery, and prayer schedule submission are implemented. OCR extraction is not implemented; submit reviewed OCR values as JSON.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "auth": {
@@ -308,6 +308,53 @@
         }
       ],
       "response": []
+    },
+    {
+      "name": "Prayer schedules (writes to database)",
+      "item": [
+        {
+          "name": "Save mosque prayer times",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/v1/mosques/prayer-times",
+            "description": "Writes to MySQL. Replace the sample Place ID and mosque ID with a real mosque before sending. Omit mosqueId when saving a new Google-only mosque; the API generates one. Same effectiveFrom replaces a schedule; overlapping periods are accepted; nearby results use the active schedule with the latest effectiveFrom. Nearby results expose the active schedule as prayerSchedule. This endpoint stores reviewed OCR input; it does not run OCR.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"mosqueId\": \"MOSQUE_001\",\n  \"placeId\": \"ChIJxxxxxxxxxxxxxxxx\",\n  \"mosqueName\": \"Example Mosque\",\n  \"timezone\": \"Asia/Kolkata\",\n  \"prayerTimes\": {\n    \"fajr\": {\n      \"azaan\": \"05:00\",\n      \"jamaat\": \"05:15\",\n      \"isAzaanEstimated\": true\n    },\n    \"dhuhr\": {\n      \"azaan\": \"13:15\",\n      \"jamaat\": \"13:30\",\n      \"isAzaanEstimated\": false\n    },\n    \"asr\": {\n      \"azaan\": \"16:30\",\n      \"jamaat\": \"16:45\",\n      \"isAzaanEstimated\": false\n    },\n    \"maghrib\": {\n      \"azaan\": \"18:05\",\n      \"jamaat\": \"18:10\",\n      \"isAzaanEstimated\": false\n    },\n    \"isha\": {\n      \"azaan\": \"19:45\",\n      \"jamaat\": \"20:00\",\n      \"isAzaanEstimated\": false\n    }\n  },\n  \"jummaTimes\": [\n    {\n      \"sequence\": 1,\n      \"azaan\": \"13:00\",\n      \"jamaat\": \"13:30\",\n      \"isAzaanEstimated\": true\n    }\n  ],\n  \"effectiveFrom\": \"2026-12-01\",\n  \"effectiveUntil\": null,\n  \"source\": \"OCR\",\n  \"imageUrl\": null,\n  \"remarks\": null\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Prayer schedule saved\", () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "  const schedule = pm.response.json().data;",
+                  "  pm.test(\"Saved identity and prayer times returned\", () => {",
+                  "    pm.expect(schedule.mosqueId).to.be.a(\"string\");",
+                  "    pm.expect(schedule.prayerTimes).to.have.all.keys(\"fajr\", \"dhuhr\", \"asr\", \"maghrib\", \"isha\");",
+                  "    pm.expect(schedule.jummaTimes).to.be.an(\"array\");",
+                  "  });",
+                  "}"
+                ]
+              }
+            }
+          ]
+        }
+      ]
     }
   ]
 }

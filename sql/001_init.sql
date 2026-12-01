@@ -25,8 +25,8 @@ CREATE TABLE IF NOT EXISTS mosques (
   )
 );
 
--- The upload workflow can insert reviewed OCR values here in a later step.
--- A missing row means timings are unavailable; the nearby API never invents them.
+-- Legacy timing table retained for existing installations. New submissions use
+-- mosque_prayer_schedules from 002_prayer_schedules.sql.
 CREATE TABLE IF NOT EXISTS prayer_timings (
   mosque_id CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
   prayer ENUM('Fajr','Dhuhr','Asr','Maghrib','Isha','Jummah') NOT NULL,

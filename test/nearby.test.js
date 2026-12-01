@@ -5,6 +5,10 @@ import { buildApp } from '../src/app.js';
 const local = {
   mosqueId: 'local-1', placeId: 'google-1', name: 'Community Mosque', address: null,
   latitude: 17.4, longitude: 78.4, distanceKm: 0.5, timingAvailable: true, source: 'community',
+  prayerSchedule: {
+    timezone: 'Asia/Kolkata',
+    prayerTimes: { fajr: { azaan: '05:00', jamaat: '05:15', isAzaanEstimated: true } },
+  },
 };
 const googleMosque = {
   mosqueId: null, placeId: 'google-2', name: 'New Mosque', address: null,
@@ -18,6 +22,7 @@ test('uses MySQL results without calling Google', async () => {
   assert.equal(response.statusCode, 200);
   assert.equal(response.json().discoverySource, 'database');
   assert.equal(calls, 0);
+  assert.deepEqual(response.json().data[0].prayerSchedule, local.prayerSchedule);
   await app.close();
 });
 
@@ -26,6 +31,7 @@ test('falls back to Google when MySQL has no results', async () => {
   const response = await app.inject('/v1/mosques/nearby?lat=17.4&lng=78.4');
   assert.equal(response.statusCode, 200);
   assert.deepEqual(response.json().data.map(item => item.placeId), ['google-2']);
+  assert.equal(response.json().data[0].prayerSchedule, null);
   await app.close();
 });
 
@@ -55,12 +61,13 @@ test('rejects invalid coordinates before searching', async () => {
 
 test('attaches contributed timings to a Google-only listing', async () => {
   const app = buildApp(
-    { findNearby: async () => [], findByPlaceIds: async () => new Map([['google-2', { mosqueId: 'saved-2', timingAvailable: true }]]) },
+    { findNearby: async () => [], findByPlaceIds: async () => new Map([['google-2', { mosqueId: 'saved-2', timingAvailable: true, prayerSchedule: local.prayerSchedule }]]) },
     { findNearby: async () => [googleMosque] },
   );
   const response = await app.inject('/v1/mosques/nearby?lat=17.4&lng=78.4');
   assert.equal(response.statusCode, 200);
   assert.equal(response.json().data[0].mosqueId, 'saved-2');
+  assert.deepEqual(response.json().data[0].prayerSchedule, local.prayerSchedule);
   assert.equal(response.json().data[0].timingAvailable, true);
   await app.close();
 });
