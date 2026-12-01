@@ -9,7 +9,7 @@ import { ImageStorageConfigurationError } from './images.js';
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 const IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif']);
 
-export function buildApp(repository, google, images, { apiToken = process.env.API_TOKEN } = {}) {
+export function buildApp(repository, google, images, { apiToken = process.env.API_TOKEN, prayerOcr } = {}) {
   const app = Fastify({ logger: true, ajv: { customOptions: { removeAdditional: false } } });
   app.register(multipart, { limits: { files: 1, fields: 0, parts: 1, fileSize: MAX_IMAGE_BYTES } });
 
@@ -25,7 +25,13 @@ export function buildApp(repository, google, images, { apiToken = process.env.AP
 
   app.get('/health', async () => ({ status: 'ok' }));
 
-  app.post('/v1/images', async (request, reply) => {
+  app.post('/v1/images', {
+    schema: { querystring: {
+      type: 'object', additionalProperties: false,
+      properties: { extractTimings: { type: 'boolean', default: true }, timeType: { type: 'string', enum: ['azaan', 'jamaat'], default: 'jamaat' } },
+    } },
+  }, async (request, reply) => {
+    reply.header('Cache-Control', 'no-store');
     let file;
     let buffer;
     try {
@@ -54,7 +60,18 @@ export function buildApp(repository, google, images, { apiToken = process.env.AP
 
     try {
       const uploaded = await images.upload(buffer, detected.mime);
-      return reply.code(201).send(uploaded);
+      if (!request.query.extractTimings) return reply.code(201).send({ ...uploaded, ocr: { status: 'skipped', draft: null } });
+      let ocr;
+      try {
+        if (!prayerOcr) throw new Error('OCR service is not configured');
+        ocr = await prayerOcr.extract({ imageId: uploaded.imageId, contentType: detected.mime, timeType: request.query.timeType });
+        if (ocr.draft) ocr.draft.imageUrl = uploaded.url;
+      } catch (error) {
+        // Keep a successfully stored image usable even if OCR is unavailable.
+        request.log.warn({ errorName: error.name }, 'Prayer-time extraction failed');
+        ocr = { status: 'unavailable', requiresReview: true, draft: null, warnings: ['Image uploaded, but extraction failed. Enter timings manually or try another upload.'] };
+      }
+      return reply.code(201).send({ ...uploaded, ocr });
     } catch (error) {
       request.log.error({ err: error }, 'Image upload failed');
       const unconfigured = error instanceof ImageStorageConfigurationError;

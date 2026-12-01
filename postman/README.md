@@ -67,3 +67,10 @@ before sending. Omit `mosqueId` for a new Google mosque. This PUT request stores
 the complete payload in MySQL; subsequent nearby results include the active
 `prayerSchedule`. It requires migration `002_prayer_schedules.sql`. Do not run
 this write folder against the deployed API with placeholder mosque identifiers.
+
+**OCR flow:** Upload image now requests extraction and captures `ocr.draft` as the
+`prayerScheduleDraft` environment variable. Review the draft against the image,
+then copy its `prayerTimes`, `jummaTimes`, `source` and `imageUrl` into Save mosque
+prayer times. Fill the mosque identity, timezone and effective dates yourself;
+the collection deliberately does not save OCR output automatically. A successful
+upload may have `ocr.status=unavailable` until Textract IAM access is configured.

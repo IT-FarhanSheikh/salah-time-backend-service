@@ -61,3 +61,40 @@ test('returns a public viewing URL for an image ID', async () => {
   assert.equal(response.json().url, 'https://s3.example/public');
   await app.close();
 });
+
+test('upload returns a reviewable OCR draft with the stored image URL without writing timings', async t => {
+  const app = buildApp({ savePrayerSchedule: () => assert.fail('Must wait for user review') }, google, storage, {
+    apiToken: 'test-token',
+    prayerOcr: { extract: async input => {
+      assert.deepEqual(input, { imageId, contentType: 'image/jpeg', timeType: 'azaan' });
+      return { status: 'partial', requiresReview: true, draft: { prayerTimes: { fajr: { azaan: '05:25', jamaat: null, isAzaanEstimated: false } }, jummaTimes: [], source: 'OCR' } };
+    } },
+  });
+  t.after(() => app.close());
+  const image = multipartImage(Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]));
+  const response = await app.inject({ method: 'POST', url: '/v1/images?timeType=azaan', ...image,
+    headers: { ...image.headers, authorization: 'Bearer test-token' } });
+  assert.equal(response.statusCode, 201);
+  assert.equal(response.headers['cache-control'], 'no-store');
+  assert.equal(response.json().ocr.draft.imageUrl, await storage.getUrl());
+  assert.equal(response.json().ocr.draft.prayerTimes.fajr.azaan, '05:25');
+});
+
+test('successful upload survives OCR failure and supports upload-only requests', async t => {
+  let calls = 0;
+  const app = buildApp(repository, google, storage, { prayerOcr: { extract: async () => { calls++; throw new Error('private credentials'); } } });
+  t.after(() => app.close());
+  const image = multipartImage(Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]));
+  const response = await app.inject({ method: 'POST', url: '/v1/images', ...image });
+  assert.equal(response.statusCode, 201);
+  assert.equal(response.json().imageId, imageId);
+  assert.equal(response.json().ocr.status, 'unavailable');
+  assert.ok(!response.body.includes('private credentials'));
+  const skipped = await app.inject({ method: 'POST', url: '/v1/images?extractTimings=false', ...image });
+  assert.equal(skipped.statusCode, 201);
+  assert.equal(skipped.json().ocr.status, 'skipped');
+  assert.equal(calls, 1);
+  const invalid = await app.inject({ method: 'POST', url: '/v1/images?timeType=wrong', ...image });
+  assert.equal(invalid.statusCode, 400);
+  assert.equal(calls, 1);
+});

@@ -110,8 +110,8 @@ verification are still pending. No live Google API calls were made by the tests.
 `PUT /v1/mosques/prayer-times` — bearer authentication and `Content-Type: application/json`.
 Send the complete [example payload](test/fixtures/prayer-schedule.json). The response is
 `200 { "data": { ...savedSchedule } }` with the canonical mosque ID and Place ID.
-This saves reviewed OCR/manual input; it does not extract text from an image or
-calculate estimated times. `isAzaanEstimated` records the submitted flag.
+This save endpoint accepts reviewed OCR/manual input; it does not itself extract
+text or calculate estimated times. The image upload endpoint returns an OCR draft. `isAzaanEstimated` records the submitted flag.
 
 - Supply an existing `mosqueId`, a Google `placeId`, or both. If both are supplied,
   they must identify the same mosque. For a new Google mosque, omit `mosqueId` and
@@ -167,3 +167,88 @@ API Gateway HTTP API CORS must allow `PUT` for browser clients. This is included
 in the updated infrastructure `main.tf`; apply the Terraform change separately
 or add `PUT` to the existing API's allowed methods in the AWS console. Keep the
 existing GET, POST, OPTIONS methods, origins, and allowed headers.
+
+## Extract prayer times from a clock image
+
+`POST /v1/images?extractTimings=true&timeType=jamaat` now uploads the image to S3,
+then calls Amazon Textract `DetectDocumentText` on that server-generated object
+key. Existing `imageId` and `url` fields are preserved; `ocr` is added to the
+response. Authentication, file sniffing and the 8 MiB limit still apply.
+
+```sh
+curl -X POST "$BASE_URL/v1/images?timeType=jamaat" \
+  -H "Authorization: Bearer $API_TOKEN" \
+  -F 'image=@clock.jpg'
+```
+
+Example response (abbreviated; the draft contains all five prayers):
+
+```json
+{
+  "imageId": "generated-uuid",
+  "url": "https://your-bucket.s3.ap-southeast-2.amazonaws.com/clock-images/generated-uuid",
+  "ocr": {
+    "status": "completed",
+    "provider": "aws-textract",
+    "requiresReview": true,
+    "timeType": "jamaat",
+    "draft": {
+      "prayerTimes": {
+        "fajr": { "azaan": null, "jamaat": "05:25", "isAzaanEstimated": false }
+      },
+      "jummaTimes": [{ "sequence": 1, "azaan": null, "jamaat": "13:10", "isAzaanEstimated": false }],
+      "source": "OCR",
+      "imageUrl": "https://your-bucket.s3.ap-southeast-2.amazonaws.com/clock-images/generated-uuid"
+    },
+    "detectedTimes": {
+      "fajr": [{ "rawText": "5.25", "time": "05:25", "periodInferred": true, "confidence": 99 }]
+    },
+    "warnings": ["Confirm the time type and inferred AM/PM before saving."]
+  }
+}
+```
+
+Frontend flow:
+
+1. Upload the mosque clock image. Show the draft, warnings and original image.
+2. Let the user correct prayer times and whether they are azaan/jamaat times.
+3. Add `placeId` (and `mosqueId` if known), independently confirmed `mosqueName`,
+   `timezone`, `effectiveFrom`, `effectiveUntil`, and `remarks` to the reviewed
+   draft. Never use the clock's display date as an effective date automatically.
+4. Send the complete payload to `PUT /v1/mosques/prayer-times`. Nearby responses
+   then include the active saved schedule. Upload alone never writes timings.
+
+Extraction deliberately returns missing times as null. The parser recognizes
+English prayer labels and common spellings (FAJR, ZUHAR, ASR, MAGRIB, ISHA, JUMA),
+joining split OCR lines by row geometry. Single-column times are assigned to
+`jamaat` by default; pass `timeType=azaan` if appropriate. Twelve-hour values
+without AM/PM use prayer-name assumptions and carry a review warning. Missing,
+conflicting or <90% confidence values stay empty in the draft, with detected
+candidates available for manual review. Two-column boards and multiple Jumma
+values that cannot be distinguished require manual correction. It does not infer
+missing azaan times, translate Arabic-only labels, or read unrecognized LED digits
+by guessing. All extracted content is treated as data, never executed or fed to
+an agent. The parser confidence is Textract's label/time confidence, not a
+calibrated probability that the resulting schedule is correct.
+
+`ocr.status` is `completed`, `partial`, or `no_timings` after extraction. A stored
+image still returns HTTP 201 if OCR fails (`unavailable`), with no draft and a
+manual-entry warning. JPEG/PNG support extraction; WebP/HEIC/HEIF remain valid
+uploads but return `unsupported_format`. Convert those images to JPEG/PNG on the
+client for OCR. Use `extractTimings=false` for upload-only (`skipped`).
+
+### Textract setup
+
+Use the VM's existing `AWS_REGION=ap-southeast-2` and `S3_BUCKET`; no new secret
+or OCR API key is needed. The AWS identity in `/etc/nodeapp-aws.env` needs
+`textract:DetectDocumentText` and read access to this bucket's `clock-images/*`
+objects, in addition to its existing S3 upload permission. Generate the Textract
+policy from the SDK call with the command in [OCR operations](ops/ocr.md).
+Apply the reviewed IAM change before deploying. No new database migration is
+needed beyond `002_prayer_schedules.sql`.
+
+The client reuses a Textract connection and bounds extraction to ten seconds,
+including SDK retries. Uploaded image URLs are retained on OCR failure. The
+feature has unit/route coverage with simulated Textract output. Actual LED-clock
+recognition quality must be evaluated with real images after IAM access is set;
+no live Textract result or accuracy claim is implied by those tests.
