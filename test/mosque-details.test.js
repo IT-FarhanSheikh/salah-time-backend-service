@@ -45,9 +45,9 @@ test('validates Place IDs and authentication before storage or Google calls', as
   }
 });
 
-test('returns not found and sanitized dependency failures; preserves saved timings on Google failure', async t => {
+test('returns null for missing mosques and sanitized dependency failures; preserves saved timings on Google failure', async t => {
   for (const [saved, result, status] of [
-    [null, null, 404],
+    [null, null, 200],
     [null, new GooglePlacesConfigurationError('secret key'), 503],
     [null, new Error('private upstream data'), 502],
     [{ ...local, latitude: null, longitude: null }, new Error('private upstream data'), 200],
@@ -57,6 +57,7 @@ test('returns not found and sanitized dependency failures; preserves saved timin
     const response = await app.inject(url);
     assert.equal(response.statusCode, status);
     assert.ok(!response.body.includes('private upstream data') && !response.body.includes('secret key'));
+    if (!saved && result === null) assert.deepEqual(response.json(), { data: null });
     if (saved) {
       assert.equal(response.json().googleUnavailable, true);
       assert.equal(response.json().data.prayerSchedule.prayerTimes[0].namazType, 'fajr');

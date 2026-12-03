@@ -170,7 +170,7 @@ export function buildApp(repository, google, images, { apiToken = process.env.AP
       const place = await google.getByPlaceId(request.params.placeId);
       if (!place) {
         if (local) return respond(local);
-        return reply.code(404).send({ error: 'Mosque not found' });
+        return { data: null };
       }
       return respond({ ...place, mosqueId: local?.mosqueId ?? null,
         timingAvailable: local?.timingAvailable ?? false, prayerSchedule: local?.prayerSchedule ?? null });

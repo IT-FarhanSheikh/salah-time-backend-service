@@ -129,7 +129,7 @@ it is returned with `googleUnavailable: true`; unavailable fields remain null.
 All responses use `Cache-Control: no-store`.
 
 Invalid IDs return `400` (excessively long path parameters return `414`), unknown
-or non-mosque places without local records return `404`, Google errors without
+or non-mosque places without local records return `200 { "data": null }`, Google errors without
 local records return `502`, and missing Google configuration or database failures
 return `503`. Existing locally saved records remain available if Google no longer
 returns that Place ID. New Google-only lookups do not create mosque records.

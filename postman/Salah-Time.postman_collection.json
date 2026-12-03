@@ -99,7 +99,7 @@
         "method": "GET",
         "header": [],
         "url": "{{baseUrl}}/v1/mosques/by-place-id/{{placeId}}",
-        "description": "Read-only lookup. Run nearby first to capture placeId or set the collection variable manually. Checks MySQL first; incomplete or missing local details use Google Place Details (New). Returns one mosque with photos and its active prayerSchedule using dynamic prayer arrays, or null when no schedule exists. Does not create database records. Unknown/non-mosque places return 404; Google failures return 502 or 503 unless local data is available."
+        "description": "Read-only lookup. Run nearby first to capture placeId or set the collection variable manually. Checks MySQL first; incomplete or missing local details use Google Place Details (New). Returns one mosque with photos and its active prayerSchedule using dynamic prayer arrays, or null when no schedule exists. Does not create database records. Unknown/non-mosque places return 200 with data: null; Google failures return 502 or 503 unless local data is available."
       },
       "event": [
         {
@@ -108,7 +108,7 @@
             "type": "text/javascript",
             "exec": [
               "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
-              "if (pm.response.code === 200) { const mosque = pm.response.json().data; pm.test(\"Requested mosque returned\", () => pm.expect(mosque.placeId).to.eql(pm.variables.get(\"placeId\"))); pm.test(\"Schedule uses dynamic array\", () => { if (mosque.prayerSchedule) { pm.expect(mosque.prayerSchedule.prayerTimes).to.be.an(\"array\"); mosque.prayerSchedule.prayerTimes.forEach(prayer => pm.expect(prayer.namazType).to.be.a(\"string\")); } else { pm.expect(mosque.timingAvailable).to.eql(false); } }); }"
+              "if (pm.response.code === 200) { const mosque = pm.response.json().data; pm.test(\"Requested mosque or null returned\", () => { if (mosque !== null) pm.expect(mosque.placeId).to.eql(pm.variables.get(\"placeId\")); }); pm.test(\"Schedule uses dynamic array\", () => { if (mosque === null) return; if (mosque.prayerSchedule) { pm.expect(mosque.prayerSchedule.prayerTimes).to.be.an(\"array\"); mosque.prayerSchedule.prayerTimes.forEach(prayer => pm.expect(prayer.namazType).to.be.a(\"string\")); } else { pm.expect(mosque.timingAvailable).to.eql(false); } }); }"
             ]
           }
         }
