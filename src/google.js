@@ -1,5 +1,6 @@
 export class GooglePlacesError extends Error {}
 export class GooglePlacesConfigurationError extends GooglePlacesError {}
+export class GooglePlaceNotFoundError extends GooglePlacesError {}
 export class GooglePhotoUnavailableError extends GooglePlacesError {}
 
 export const PHOTO_NAME_PATTERN = '^places/[A-Za-z0-9_-]+/photos/[A-Za-z0-9_-]+$';
@@ -12,6 +13,25 @@ function distanceKm(lat1, lon1, lat2, lon2) {
   const dLon = (lon2 - lon1) * rad;
   const a = Math.min(1, Math.sin(dLat / 2) ** 2 + Math.cos(lat1 * rad) * Math.cos(lat2 * rad) * Math.sin(dLon / 2) ** 2);
   return 6371.0088 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+function mapPlace(place) {
+  const latitude = place?.location?.latitude;
+  const longitude = place?.location?.longitude;
+  if (!place?.id || !place.displayName?.text || !Number.isFinite(latitude) || !Number.isFinite(longitude)) {
+    throw new GooglePlacesError('Google Places returned invalid place details');
+  }
+  return {
+    mosqueId: null, placeId: place.id, name: place.displayName.text,
+    address: place.formattedAddress ?? null, latitude, longitude,
+    timingAvailable: false, source: 'google',
+    photos: (Array.isArray(place.photos) ? place.photos : [])
+      .filter(photo => typeof photo?.name === 'string' && PHOTO_NAME_REGEX.test(photo.name))
+      .map(({ name, widthPx, heightPx, authorAttributions }) => ({
+        name, widthPx, heightPx,
+        authorAttributions: Array.isArray(authorAttributions) ? authorAttributions : [],
+      })),
+  };
 }
 
 export function createGooglePlaces(apiKey, { fetchImpl = fetch } = {}) {
@@ -29,6 +49,7 @@ export function createGooglePlaces(apiKey, { fetchImpl = fetch } = {}) {
       throw new GooglePlacesError('Google Places request failed');
     }
     if (photo && [400, 404].includes(response.status)) throw new GooglePhotoUnavailableError('Photo reference is unavailable');
+    if (!photo && response.status === 404) throw new GooglePlaceNotFoundError('Place not found');
     if (!response.ok) throw new GooglePlacesError(`Google Places returned ${response.status}`);
     try {
       return await response.json();
@@ -59,24 +80,23 @@ export function createGooglePlaces(apiKey, { fetchImpl = fetch } = {}) {
         if (!place?.id || !place.displayName?.text || !Number.isFinite(latitude) || !Number.isFinite(longitude)) return [];
         const distance = distanceKm(lat, lng, latitude, longitude);
         if (distance > radiusKm) return [];
-        return [{
-          mosqueId: null,
-          placeId: place.id,
-          name: place.displayName.text,
-          address: place.formattedAddress ?? null,
-          latitude,
-          longitude,
-          distanceKm: distance,
-          timingAvailable: false,
-          source: 'google',
-          photos: (Array.isArray(place.photos) ? place.photos : [])
-            .filter(photo => typeof photo?.name === 'string' && PHOTO_NAME_REGEX.test(photo.name))
-            .map(({ name, widthPx, heightPx, authorAttributions }) => ({
-              name, widthPx, heightPx,
-              authorAttributions: Array.isArray(authorAttributions) ? authorAttributions : [],
-            })),
-        }];
+        return [{ ...mapPlace(place), distanceKm: distance }];
       });
+    },
+    async getByPlaceId(placeId) {
+      let place;
+      try {
+        place = await request(`${BASE_URL}places/${encodeURIComponent(placeId)}`, {
+          method: 'GET',
+          headers: { 'X-Goog-FieldMask': 'id,displayName,formattedAddress,location,photos,types' },
+        });
+      } catch (error) {
+        if (error instanceof GooglePlaceNotFoundError) return null;
+        throw error;
+      }
+      if (place?.id !== placeId || !Array.isArray(place.types)) throw new GooglePlacesError('Google Places returned invalid place details');
+      if (!place.types.includes('mosque')) return null;
+      return mapPlace(place);
     },
     async getPhotoUrl({ name, maxWidthPx, maxHeightPx }) {
       const url = new URL(`${name.split('/').map(encodeURIComponent).join('/')}/media`, BASE_URL);

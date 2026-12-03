@@ -129,6 +129,20 @@ export function createMosqueRepository(pool) {
         photos: [],
       })));
     },
+    async findByPlaceId(placeId) {
+      const [rows] = await pool.execute(
+        'SELECT id, google_place_id, name, address, latitude, longitude FROM mosques WHERE google_place_id = ? LIMIT 1',
+        [placeId],
+      );
+      if (!rows.length) return null;
+      const row = rows[0];
+      const [mosque] = await attachSchedules([{
+        mosqueId: row.id, placeId: row.google_place_id, name: row.name, address: row.address,
+        latitude: row.latitude == null ? null : Number(row.latitude),
+        longitude: row.longitude == null ? null : Number(row.longitude), source: 'community', photos: [],
+      }]);
+      return { ...mosque, name: mosque.name ?? mosque.prayerSchedule?.mosqueName ?? null };
+    },
     async findByPlaceIds(placeIds) {
       if (placeIds.length === 0) return new Map();
       const placeholders = placeIds.map(() => '?').join(',');

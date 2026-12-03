@@ -13,7 +13,7 @@ const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 const IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif']);
 
 export function buildApp(repository, google, images, { apiToken = process.env.API_TOKEN, prayerOcr } = {}) {
-  const app = Fastify({ logger: true, ajv: { customOptions: { removeAdditional: false } } });
+  const app = Fastify({ logger: true, routerOptions: { maxParamLength: 255 }, ajv: { customOptions: { removeAdditional: false } } });
   app.register(multipart, { limits: { files: 1, fields: 0, parts: 1, fileSize: MAX_IMAGE_BYTES } });
 
   app.addHook('onRequest', async (request, reply) => {
@@ -145,6 +145,42 @@ export function buildApp(repository, google, images, { apiToken = process.env.AP
       if (error instanceof ScheduleError) return reply.code(error.statusCode).send({ error: error.message });
       request.log.error({ err: error }, 'Prayer schedule save failed');
       return reply.code(503).send({ error: 'Could not save prayer schedule; please retry' });
+    }
+  });
+
+  app.get('/v1/mosques/by-place-id/:placeId', {
+    schema: {
+      params: { type: 'object', required: ['placeId'], properties: {
+        placeId: { type: 'string', minLength: 1, maxLength: 255, pattern: '^[A-Za-z0-9_-]+$' },
+      } },
+      querystring: { type: 'object', additionalProperties: false, properties: {} },
+    },
+  }, async (request, reply) => {
+    reply.header('Cache-Control', 'no-store');
+    let local;
+    try {
+      local = await repository.findByPlaceId(request.params.placeId);
+    } catch (error) {
+      request.log.error({ err: error }, 'Mosque lookup failed');
+      return reply.code(503).send({ error: 'Could not load mosque; please retry' });
+    }
+    const respond = (mosque, extra = {}) => ({ data: formatMosques([mosque])[0], ...extra });
+    if (local?.latitude != null && local.longitude != null && local.name) return respond(local);
+    try {
+      const place = await google.getByPlaceId(request.params.placeId);
+      if (!place) {
+        if (local) return respond(local);
+        return reply.code(404).send({ error: 'Mosque not found' });
+      }
+      return respond({ ...place, mosqueId: local?.mosqueId ?? null,
+        timingAvailable: local?.timingAvailable ?? false, prayerSchedule: local?.prayerSchedule ?? null });
+    } catch (error) {
+      request.log.error({ err: error }, 'Google mosque lookup failed');
+      if (local) return respond(local, { googleUnavailable: true });
+      const unconfigured = error instanceof GooglePlacesConfigurationError;
+      return reply.code(unconfigured ? 503 : 502).send({
+        error: unconfigured ? 'Google Places is not configured' : 'Mosque details are temporarily unavailable',
+      });
     }
   });
 

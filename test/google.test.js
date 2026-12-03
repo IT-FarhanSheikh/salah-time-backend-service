@@ -60,3 +60,29 @@ test('maps expired references, upstream failures, and missing configuration', as
   const unavailable = createGooglePlaces('server-key', { fetchImpl: async () => { throw new Error('Network failed'); } });
   await assert.rejects(unavailable.getPhotoUrl({ name: photo.name }), GooglePlacesError);
 });
+
+test('requests Place Details with a minimal field mask and preserves photo attributions', async () => {
+  const client = createGooglePlaces('server-key', { fetchImpl: async (url, options) => {
+    assert.equal(url, 'https://places.googleapis.com/v1/places/mosque-1');
+    assert.equal(options.method, 'GET');
+    assert.equal(options.headers['X-Goog-FieldMask'], 'id,displayName,formattedAddress,location,photos,types');
+    assert.equal(options.headers['X-Goog-Api-Key'], 'server-key');
+    assert.equal(options.redirect, 'error');
+    return Response.json({ id: 'mosque-1', displayName: { text: 'Mosque' }, location: { latitude: 17.4, longitude: 78.4 }, types: ['mosque', 'place_of_worship'], photos: [photo] });
+  } });
+  const result = await client.getByPlaceId('mosque-1');
+  assert.deepEqual(result.photos, [photo]);
+  assert.equal(result.name, 'Mosque');
+  assert.equal(result.distanceKm, undefined);
+});
+
+test('Place Details handles missing places, non-mosques and invalid responses', async () => {
+  const missing = createGooglePlaces('server-key', { fetchImpl: async () => new Response('', { status: 404 }) });
+  assert.equal(await missing.getByPlaceId('mosque-1'), null);
+  const other = createGooglePlaces('server-key', { fetchImpl: async () => Response.json({ id: 'mosque-1', types: ['restaurant'] }) });
+  assert.equal(await other.getByPlaceId('mosque-1'), null);
+  for (const body of [{}, { id: 'other', types: ['mosque'] }, { id: 'mosque-1', types: ['mosque'] }]) {
+    const client = createGooglePlaces('server-key', { fetchImpl: async () => Response.json(body) });
+    await assert.rejects(client.getByPlaceId('mosque-1'), GooglePlacesError);
+  }
+});

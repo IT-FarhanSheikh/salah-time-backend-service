@@ -88,3 +88,8 @@ and `sequence`. Iterate these entries to render the form. `detectedTimes` is an
 array of `{ namazType, times }` candidate groups. The save request accepts these
 arrays directly after review, while legacy prayer-name objects remain accepted.
 Nearby schedules return the same array format, including older database records.
+
+**Get mosque by Place ID:** run nearby first to capture the collection variable
+`placeId`, then send `GET /v1/mosques/by-place-id/{{placeId}}`. You can set the
+variable manually. Returns one mosque with its active `prayerSchedule`, photos
+and identity; it does not require location coordinates or write to the database.

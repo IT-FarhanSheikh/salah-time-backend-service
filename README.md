@@ -105,6 +105,35 @@ to community records. See [Google Place Photos documentation](https://developers
 This photo feature is implemented and tested locally; deployment and live Google
 verification are still pending. No live Google API calls were made by the tests.
 
+## Get mosque by Place ID
+
+`GET /v1/mosques/by-place-id/:placeId` — bearer authentication. Use a `placeId`
+from nearby results; no coordinates or request body are needed.
+
+```bash
+curl "$BASE_URL/v1/mosques/by-place-id/ChIJBZbdP5aWyzsRFprcwKajve4" \
+  -H "Authorization: Bearer $API_TOKEN"
+```
+
+Returns `200 { "data": { ...mosque } }` with `mosqueId`, `placeId`, `name`,
+`address`, `latitude`, `longitude`, `photos`, `source`, `timingAvailable`, and
+`prayerSchedule`. The active schedule uses `prayerTimes` arrays with `namazType`,
+matching nearby and upload responses. Without a schedule, `prayerSchedule` is null
+and `timingAvailable` is false. No `distanceKm` is returned because no origin was supplied.
+
+MySQL is checked first. Complete community details avoid a Google call; missing
+or ID-only records use [Google Place Details (New)](https://developers.google.com/maps/documentation/places/web-service/place-details)
+with a restricted field mask, then merge locally saved timings. Google details
+are returned without persisting them. If Google fails but a local record exists,
+it is returned with `googleUnavailable: true`; unavailable fields remain null.
+All responses use `Cache-Control: no-store`.
+
+Invalid IDs return `400` (excessively long path parameters return `414`), unknown
+or non-mosque places without local records return `404`, Google errors without
+local records return `502`, and missing Google configuration or database failures
+return `503`. Existing locally saved records remain available if Google no longer
+returns that Place ID. New Google-only lookups do not create mosque records.
+
 ## Save mosque prayer times
 
 `PUT /v1/mosques/prayer-times` — bearer authentication and `Content-Type: application/json`.
