@@ -117,7 +117,7 @@ curl "$BASE_URL/v1/mosques/by-place-id/ChIJBZbdP5aWyzsRFprcwKajve4" \
 
 Returns `200 { "data": { ...mosque } }` with `mosqueId`, `placeId`, `name`,
 `address`, `latitude`, `longitude`, `photos`, `source`, `timingAvailable`, and
-`prayerSchedule`. The active schedule uses `prayerTimes` arrays with `namazType`,
+`prayerSchedule`. The active schedule uses `prayerTimes` arrays with `namazName`,
 matching nearby and upload responses. Without a schedule, `prayerSchedule` is null
 and `timingAvailable` is false. No `distanceKm` is returned because no origin was supplied.
 
@@ -148,14 +148,14 @@ text or calculate estimated times. The image upload endpoint returns an OCR draf
 - A new Google link stores only its Place ID in `mosques`. `mosqueName` in the
   schedule must be independently supplied by the user/OCR, not copied from Google.
   The API does not fetch Google details when saving.
-- `prayerTimes` is an array of objects with `namazType`, `azaan`, `jamaat`, and
+- `prayerTimes` is an array of objects with `namazName`, `azaan`, `jamaat`, and
   `isAzaanEstimated`. Each daily type (`fajr`, `dhuhr`, `asr`, `maghrib`, `isha`)
   must appear exactly once. Legacy objects keyed by prayer name are still accepted
   on save; all API responses use arrays, including existing database schedules.
 - All five prayers are required. Times use local `HH:mm` (24-hour); either azaan or
   jamaat may be null, but not both. Estimated azaan requires an azaan time.
 - `jummaTimes` supports up to ten congregations with unique sequences (1–10);
-  an empty array is allowed. Returned sequences are sorted and include `namazType: "jumma"`.
+  an empty array is allowed. Returned sequences are sorted and include `namazName: "jumma"`.
 - Use an IANA timezone, for example `Asia/Kolkata`. Dates are inclusive and use
   that timezone. `effectiveUntil: null` means no end date.
 - The same mosque and `effectiveFrom` replace the complete schedule atomically.
@@ -227,14 +227,14 @@ Example response (abbreviated; the draft contains all five prayers):
     "requiresReview": true,
     "draft": {
       "prayerTimes": [
-        { "namazType": "fajr", "azaan": "05:00", "jamaat": "05:15", "isAzaanEstimated": false }
+        { "namazName": "fajr", "azaan": "05:00", "jamaat": "05:15", "isAzaanEstimated": false }
       ],
-      "jummaTimes": [{ "namazType": "jumma", "sequence": 1, "azaan": "13:00", "jamaat": "13:10", "isAzaanEstimated": false }],
+      "jummaTimes": [{ "namazName": "jumma", "sequence": 1, "azaan": "13:00", "jamaat": "13:10", "isAzaanEstimated": false }],
       "source": "OCR",
       "imageUrl": "https://your-bucket.s3.ap-southeast-2.amazonaws.com/clock-images/generated-uuid"
     },
     "detectedTimes": [
-      { "namazType": "fajr", "times": [{ "rawText": "05:00", "time": "05:00", "type": "azaan", "periodInferred": true, "confidence": 99 }] }
+      { "namazName": "fajr", "times": [{ "rawText": "05:00", "time": "05:00", "type": "azaan", "periodInferred": true, "confidence": 99 }] }
     ],
     "warnings": ["Confirm inferred AM/PM and the extracted times before saving."]
   }
@@ -242,8 +242,8 @@ Example response (abbreviated; the draft contains all five prayers):
 ```
 
 Render `ocr.draft.prayerTimes` and `jummaTimes` by iterating their objects;
-use `namazType` for the prayer identity. `ocr.detectedTimes` is an array of
-`{ namazType, times }` groups, including groups with no detected candidates.
+use `namazName` for the prayer identity. `ocr.detectedTimes` is an array of
+`{ namazName, times }` groups, including groups with no detected candidates.
 
 Frontend flow:
 

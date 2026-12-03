@@ -81,6 +81,6 @@ test('Google failure fallback returns stored timings as dynamic arrays', async t
   assert.equal(response.statusCode, 200);
   assert.equal(response.json().googleUnavailable, true);
   assert.deepEqual(response.json().data[0].prayerSchedule.prayerTimes, [
-    { namazType: 'fajr', azaan: '05:00', jamaat: '05:15', isAzaanEstimated: true },
+    { namazName: 'fajr', azaan: '05:00', jamaat: '05:15', isAzaanEstimated: true },
   ]);
 });

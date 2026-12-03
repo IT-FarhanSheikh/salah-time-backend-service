@@ -82,10 +82,10 @@ Upload image now extracts both azaan and jamaat in one request without `timeType
 Check each detected candidate’s `type` (`azaan`, `jamaat`, or null). Ambiguous
 columns and missing values require manual review; no second time is fabricated.
 
-Prayer responses use arrays: `prayerTimes` entries include `namazType`, `azaan`,
-`jamaat`, and `isAzaanEstimated`; Jumma entries also include `namazType: "jumma"`
+Prayer responses use arrays: `prayerTimes` entries include `namazName`, `azaan`,
+`jamaat`, and `isAzaanEstimated`; Jumma entries also include `namazName: "jumma"`
 and `sequence`. Iterate these entries to render the form. `detectedTimes` is an
-array of `{ namazType, times }` candidate groups. The save request accepts these
+array of `{ namazName, times }` candidate groups. The save request accepts these
 arrays directly after review, while legacy prayer-name objects remain accepted.
 Nearby schedules return the same array format, including older database records.
 

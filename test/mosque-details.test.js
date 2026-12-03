@@ -17,7 +17,7 @@ test('looks up database details without Google and returns dynamic prayer arrays
   assert.equal(response.statusCode, 200);
   assert.equal(response.headers['cache-control'], 'no-store');
   assert.equal(response.json().data.mosqueId, 'mosque-1');
-  assert.equal(response.json().data.prayerSchedule.prayerTimes[0].namazType, 'fajr');
+  assert.equal(response.json().data.prayerSchedule.prayerTimes[0].namazName, 'fajr');
   assert.equal(response.json().data.distanceKm, undefined);
 });
 
@@ -31,7 +31,7 @@ test('merges Google details with ID-only timing records, or returns a Google-onl
     assert.equal(data.source, 'google');
     assert.equal(data.mosqueId, saved?.mosqueId ?? null);
     assert.equal(data.timingAvailable, Boolean(saved));
-    assert.equal(data.prayerSchedule?.prayerTimes[0].namazType ?? null, saved ? 'fajr' : null);
+    assert.equal(data.prayerSchedule?.prayerTimes[0].namazName ?? null, saved ? 'fajr' : null);
   }
 });
 
@@ -60,7 +60,7 @@ test('returns null for missing mosques and sanitized dependency failures; preser
     if (!saved && result === null) assert.deepEqual(response.json(), { data: null });
     if (saved) {
       assert.equal(response.json().googleUnavailable, true);
-      assert.equal(response.json().data.prayerSchedule.prayerTimes[0].namazType, 'fajr');
+      assert.equal(response.json().data.prayerSchedule.prayerTimes[0].namazName, 'fajr');
     }
   }
   const app = buildApp({ findByPlaceId: async () => { throw new Error('database secret'); } }, {});

@@ -77,8 +77,8 @@ test('upload returns a reviewable OCR draft with the stored image URL without wr
   assert.equal(response.statusCode, 201);
   assert.equal(response.headers['cache-control'], 'no-store');
   assert.equal(response.json().ocr.draft.imageUrl, await storage.getUrl());
-  assert.deepEqual(response.json().ocr.draft.prayerTimes, [{ namazType: 'fajr', azaan: '05:25', jamaat: null, isAzaanEstimated: false }]);
-  assert.deepEqual(response.json().ocr.detectedTimes, [{ namazType: 'fajr', times: [{ time: '05:25', type: 'azaan' }] }]);
+  assert.deepEqual(response.json().ocr.draft.prayerTimes, [{ namazName: 'fajr', azaan: '05:25', jamaat: null, isAzaanEstimated: false }]);
+  assert.deepEqual(response.json().ocr.detectedTimes, [{ namazName: 'fajr', times: [{ time: '05:25', type: 'azaan' }] }]);
 });
 
 test('successful upload survives OCR failure and supports upload-only requests', async t => {

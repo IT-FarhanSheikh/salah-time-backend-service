@@ -170,9 +170,9 @@ test('accepts dynamic prayer arrays and rejects duplicate or unknown namaz types
   assert.deepEqual(response.json().data, body);
   assert.deepEqual(saved.prayerTimes, sample.prayerTimes);
   assert.deepEqual(saved.jummaTimes, sample.jummaTimes);
-  body.prayerTimes[0].namazType = body.prayerTimes[1].namazType;
+  body.prayerTimes[0].namazName = body.prayerTimes[1].namazName;
   assert.equal((await put(app, body)).statusCode, 400);
-  body.prayerTimes[0].namazType = 'unknown';
+  body.prayerTimes[0].namazName = 'unknown';
   assert.equal((await put(app, body)).statusCode, 400);
   body.prayerTimes.pop();
   assert.equal((await put(app, body)).statusCode, 400);

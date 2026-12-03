@@ -70,7 +70,7 @@ export function buildApp(repository, google, images, { apiToken = process.env.AP
         ocr = await prayerOcr.extract({ imageId: uploaded.imageId, contentType: detected.mime });
         if (ocr.draft) ocr.draft = { ...formatSchedule(ocr.draft), imageUrl: uploaded.url };
         if (ocr.detectedTimes) {
-          ocr.detectedTimes = Object.entries(ocr.detectedTimes).map(([namazType, times]) => ({ namazType, times }));
+          ocr.detectedTimes = Object.entries(ocr.detectedTimes).map(([namazName, times]) => ({ namazName, times }));
         }
       } catch (error) {
         // Keep a successfully stored image usable even if OCR is unavailable.

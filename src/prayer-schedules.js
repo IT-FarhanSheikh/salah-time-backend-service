@@ -29,13 +29,13 @@ export const scheduleSchema = {
       { type: 'object', additionalProperties: false, required: prayers,
         properties: Object.fromEntries(prayers.map(name => [name, prayer])) },
       { type: 'array', minItems: prayers.length, maxItems: prayers.length, items: {
-        ...prayer, required: [...prayer.required, 'namazType'],
-        properties: { ...prayer.properties, namazType: { type: 'string', enum: prayers } },
+        ...prayer, required: [...prayer.required, 'namazName'],
+        properties: { ...prayer.properties, namazName: { type: 'string', enum: prayers } },
       } },
     ] },
     jummaTimes: { type: 'array', maxItems: 10, items: {
       ...prayer, required: [...prayer.required, 'sequence'],
-      properties: { ...prayer.properties, namazType: { type: 'string', const: 'jumma' }, sequence: { type: 'integer', minimum: 1, maximum: 10 } },
+      properties: { ...prayer.properties, namazName: { type: 'string', const: 'jumma' }, sequence: { type: 'integer', minimum: 1, maximum: 10 } },
     } },
     effectiveFrom: date,
     effectiveUntil: { ...date, type: ['string', 'null'] },
@@ -51,21 +51,21 @@ export function formatSchedule(schedule) {
   return {
     ...schedule,
     prayerTimes: Array.isArray(schedule.prayerTimes) ? schedule.prayerTimes
-      : Object.entries(schedule.prayerTimes).map(([namazType, times]) => ({ namazType, ...times })),
-    jummaTimes: schedule.jummaTimes.map(times => ({ ...times, namazType: 'jumma' })),
+      : Object.entries(schedule.prayerTimes).map(([namazName, times]) => ({ namazName, ...times })),
+    jummaTimes: schedule.jummaTimes.map(times => ({ ...times, namazName: 'jumma' })),
   };
 }
 
 export function normalizeSchedule(schedule) {
   const entries = schedule.prayerTimes;
-  if (Array.isArray(entries) && new Set(entries.map(item => item.namazType)).size !== prayers.length) {
-    throw new ScheduleError('Each daily namazType must appear exactly once', 400);
+  if (Array.isArray(entries) && new Set(entries.map(item => item.namazName)).size !== prayers.length) {
+    throw new ScheduleError('Each daily namazName must appear exactly once', 400);
   }
   return {
     ...schedule,
     prayerTimes: Array.isArray(entries)
-      ? Object.fromEntries(entries.map(({ namazType, ...times }) => [namazType, times])) : entries,
-    jummaTimes: schedule.jummaTimes.map(({ namazType, ...times }) => times),
+      ? Object.fromEntries(entries.map(({ namazName, ...times }) => [namazName, times])) : entries,
+    jummaTimes: schedule.jummaTimes.map(({ namazName, ...times }) => times),
   };
 }
 
