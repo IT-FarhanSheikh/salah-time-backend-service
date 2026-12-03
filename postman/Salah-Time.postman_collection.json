@@ -176,7 +176,7 @@
               "pm.environment.set(\"imageUrl\", image.url);",
               "pm.test(\"OCR status returned\", () => pm.expect(image.ocr.status).to.be.oneOf([\"completed\", \"partial\", \"no_timings\", \"unavailable\", \"unsupported_format\", \"skipped\"]));",
               "if (image.ocr.draft) { pm.environment.set(\"prayerScheduleDraft\", JSON.stringify(image.ocr.draft)); } else { pm.environment.unset(\"prayerScheduleDraft\"); }",
-              "if (image.ocr.draft) { pm.test(\"Both prayer timing fields returned\", () => { Object.values(image.ocr.draft.prayerTimes).forEach(prayer => { pm.expect(prayer).to.have.all.keys(\"azaan\", \"jamaat\", \"isAzaanEstimated\"); }); }); }"
+              "if (image.ocr.draft) { pm.test(\"Both prayer timing fields returned\", () => { image.ocr.draft.prayerTimes.forEach(prayer => { pm.expect(prayer).to.have.all.keys(\"namazType\", \"azaan\", \"jamaat\", \"isAzaanEstimated\"); }); }); }"
             ]
           }
         }
@@ -329,7 +329,7 @@
             "description": "Writes to MySQL. Replace the sample Place ID and mosque ID with a real mosque before sending. Omit mosqueId when saving a new Google-only mosque; the API generates one. Same effectiveFrom replaces a schedule; overlapping periods are accepted; nearby results use the active schedule with the latest effectiveFrom. Nearby results expose the active schedule as prayerSchedule. Copy the reviewed prayerTimes, jummaTimes, source and imageUrl from Upload image -> ocr.draft into this request, then fill real mosque identity, timezone and effective dates. This endpoint saves the reviewed values; it does not run OCR.",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"mosqueId\": \"MOSQUE_001\",\n  \"placeId\": \"ChIJxxxxxxxxxxxxxxxx\",\n  \"mosqueName\": \"Example Mosque\",\n  \"timezone\": \"Asia/Kolkata\",\n  \"prayerTimes\": {\n    \"fajr\": {\n      \"azaan\": \"05:00\",\n      \"jamaat\": \"05:15\",\n      \"isAzaanEstimated\": true\n    },\n    \"dhuhr\": {\n      \"azaan\": \"13:15\",\n      \"jamaat\": \"13:30\",\n      \"isAzaanEstimated\": false\n    },\n    \"asr\": {\n      \"azaan\": \"16:30\",\n      \"jamaat\": \"16:45\",\n      \"isAzaanEstimated\": false\n    },\n    \"maghrib\": {\n      \"azaan\": \"18:05\",\n      \"jamaat\": \"18:10\",\n      \"isAzaanEstimated\": false\n    },\n    \"isha\": {\n      \"azaan\": \"19:45\",\n      \"jamaat\": \"20:00\",\n      \"isAzaanEstimated\": false\n    }\n  },\n  \"jummaTimes\": [\n    {\n      \"sequence\": 1,\n      \"azaan\": \"13:00\",\n      \"jamaat\": \"13:30\",\n      \"isAzaanEstimated\": true\n    }\n  ],\n  \"effectiveFrom\": \"2026-12-01\",\n  \"effectiveUntil\": null,\n  \"source\": \"OCR\",\n  \"imageUrl\": null,\n  \"remarks\": null\n}",
+              "raw": "{\n  \"mosqueId\": \"MOSQUE_001\",\n  \"placeId\": \"ChIJxxxxxxxxxxxxxxxx\",\n  \"mosqueName\": \"Example Mosque\",\n  \"timezone\": \"Asia/Kolkata\",\n  \"prayerTimes\": [\n    {\n      \"namazType\": \"fajr\",\n      \"azaan\": \"05:00\",\n      \"jamaat\": \"05:15\",\n      \"isAzaanEstimated\": true\n    },\n    {\n      \"namazType\": \"dhuhr\",\n      \"azaan\": \"13:15\",\n      \"jamaat\": \"13:30\",\n      \"isAzaanEstimated\": false\n    },\n    {\n      \"namazType\": \"asr\",\n      \"azaan\": \"16:30\",\n      \"jamaat\": \"16:45\",\n      \"isAzaanEstimated\": false\n    },\n    {\n      \"namazType\": \"maghrib\",\n      \"azaan\": \"18:05\",\n      \"jamaat\": \"18:10\",\n      \"isAzaanEstimated\": false\n    },\n    {\n      \"namazType\": \"isha\",\n      \"azaan\": \"19:45\",\n      \"jamaat\": \"20:00\",\n      \"isAzaanEstimated\": false\n    }\n  ],\n  \"jummaTimes\": [\n    {\n      \"namazType\": \"jumma\",\n      \"sequence\": 1,\n      \"azaan\": \"13:00\",\n      \"jamaat\": \"13:30\",\n      \"isAzaanEstimated\": true\n    }\n  ],\n  \"effectiveFrom\": \"2026-12-01\",\n  \"effectiveUntil\": null,\n  \"source\": \"OCR\",\n  \"imageUrl\": null,\n  \"remarks\": null\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -348,7 +348,7 @@
                   "  const schedule = pm.response.json().data;",
                   "  pm.test(\"Saved identity and prayer times returned\", () => {",
                   "    pm.expect(schedule.mosqueId).to.be.a(\"string\");",
-                  "    pm.expect(schedule.prayerTimes).to.have.all.keys(\"fajr\", \"dhuhr\", \"asr\", \"maghrib\", \"isha\");",
+                  "    pm.expect(schedule.prayerTimes).to.be.an(\"array\"); pm.expect(schedule.prayerTimes.map(prayer => prayer.namazType)).to.have.members([\"fajr\", \"dhuhr\", \"asr\", \"maghrib\", \"isha\"]);",
                   "    pm.expect(schedule.jummaTimes).to.be.an(\"array\");",
                   "  });",
                   "}"

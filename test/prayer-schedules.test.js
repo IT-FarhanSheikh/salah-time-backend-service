@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { buildApp } from '../src/app.js';
 import { createMosqueRepository } from '../src/db.js';
-import { isScheduleActive, ScheduleError } from '../src/prayer-schedules.js';
+import { isScheduleActive, ScheduleError, formatSchedule } from '../src/prayer-schedules.js';
 
 const sample = JSON.parse(readFileSync(new URL('./fixtures/prayer-schedule.json', import.meta.url)));
 const payload = () => structuredClone(sample);
@@ -17,7 +17,7 @@ test('saves the supplied payload and accepts a Google Place ID without a mosque 
   t.after(() => app.close());
   const response = await put(app, payload());
   assert.equal(response.statusCode, 200);
-  assert.deepEqual(response.json().data, sample);
+  assert.deepEqual(response.json().data, formatSchedule(sample));
   assert.equal(response.headers['cache-control'], 'no-store');
   const googleOnly = payload();
   delete googleOnly.mosqueId;
@@ -156,4 +156,24 @@ test('loads schedules in a batch for database mosques and Google Place ID links'
   const links = await repository.findByPlaceIds([sample.placeId, 'expired-place']);
   assert.deepEqual(links.get(sample.placeId).prayerSchedule.prayerTimes, sample.prayerTimes);
   assert.equal(scheduleQueries, 2);
+});
+
+
+test('accepts dynamic prayer arrays and rejects duplicate or unknown namaz types', async t => {
+  let saved;
+  const app = buildApp({ savePrayerSchedule: async value => { saved = value; return value; } }, {}, {}, { apiToken: 'test-token' });
+  t.after(() => app.close());
+  const body = formatSchedule(payload());
+  body.prayerTimes.reverse();
+  const response = await put(app, body);
+  assert.equal(response.statusCode, 200);
+  assert.deepEqual(response.json().data, body);
+  assert.deepEqual(saved.prayerTimes, sample.prayerTimes);
+  assert.deepEqual(saved.jummaTimes, sample.jummaTimes);
+  body.prayerTimes[0].namazType = body.prayerTimes[1].namazType;
+  assert.equal((await put(app, body)).statusCode, 400);
+  body.prayerTimes[0].namazType = 'unknown';
+  assert.equal((await put(app, body)).statusCode, 400);
+  body.prayerTimes.pop();
+  assert.equal((await put(app, body)).statusCode, 400);
 });

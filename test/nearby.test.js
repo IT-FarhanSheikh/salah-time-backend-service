@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { buildApp } from '../src/app.js';
+import { formatSchedule } from '../src/prayer-schedules.js';
 
 const local = {
   mosqueId: 'local-1', placeId: 'google-1', name: 'Community Mosque', address: null,
   latitude: 17.4, longitude: 78.4, distanceKm: 0.5, timingAvailable: true, source: 'community',
   prayerSchedule: {
-    timezone: 'Asia/Kolkata',
+    timezone: 'Asia/Kolkata', jummaTimes: [],
     prayerTimes: { fajr: { azaan: '05:00', jamaat: '05:15', isAzaanEstimated: true } },
   },
 };
@@ -22,7 +23,7 @@ test('uses MySQL results without calling Google', async () => {
   assert.equal(response.statusCode, 200);
   assert.equal(response.json().discoverySource, 'database');
   assert.equal(calls, 0);
-  assert.deepEqual(response.json().data[0].prayerSchedule, local.prayerSchedule);
+  assert.deepEqual(response.json().data[0].prayerSchedule, formatSchedule(local.prayerSchedule));
   await app.close();
 });
 
@@ -67,7 +68,19 @@ test('attaches contributed timings to a Google-only listing', async () => {
   const response = await app.inject('/v1/mosques/nearby?lat=17.4&lng=78.4');
   assert.equal(response.statusCode, 200);
   assert.equal(response.json().data[0].mosqueId, 'saved-2');
-  assert.deepEqual(response.json().data[0].prayerSchedule, local.prayerSchedule);
+  assert.deepEqual(response.json().data[0].prayerSchedule, formatSchedule(local.prayerSchedule));
   assert.equal(response.json().data[0].timingAvailable, true);
   await app.close();
+});
+
+
+test('Google failure fallback returns stored timings as dynamic arrays', async t => {
+  const app = buildApp({ findNearby: async () => [local] }, { findNearby: async () => { throw new Error('unavailable'); } });
+  t.after(() => app.close());
+  const response = await app.inject('/v1/mosques/nearby?lat=17.4&lng=78.4&discover=true');
+  assert.equal(response.statusCode, 200);
+  assert.equal(response.json().googleUnavailable, true);
+  assert.deepEqual(response.json().data[0].prayerSchedule.prayerTimes, [
+    { namazType: 'fajr', azaan: '05:00', jamaat: '05:15', isAzaanEstimated: true },
+  ]);
 });

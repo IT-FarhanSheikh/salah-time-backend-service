@@ -108,7 +108,7 @@ verification are still pending. No live Google API calls were made by the tests.
 ## Save mosque prayer times
 
 `PUT /v1/mosques/prayer-times` — bearer authentication and `Content-Type: application/json`.
-Send the complete [example payload](test/fixtures/prayer-schedule.json). The response is
+Send the complete payload shown in the Postman collection. The response is
 `200 { "data": { ...savedSchedule } }` with the canonical mosque ID and Place ID.
 This save endpoint accepts reviewed OCR/manual input; it does not itself extract
 text or calculate estimated times. The image upload endpoint returns an OCR draft. `isAzaanEstimated` records the submitted flag.
@@ -119,10 +119,14 @@ text or calculate estimated times. The image upload endpoint returns an OCR draf
 - A new Google link stores only its Place ID in `mosques`. `mosqueName` in the
   schedule must be independently supplied by the user/OCR, not copied from Google.
   The API does not fetch Google details when saving.
+- `prayerTimes` is an array of objects with `namazType`, `azaan`, `jamaat`, and
+  `isAzaanEstimated`. Each daily type (`fajr`, `dhuhr`, `asr`, `maghrib`, `isha`)
+  must appear exactly once. Legacy objects keyed by prayer name are still accepted
+  on save; all API responses use arrays, including existing database schedules.
 - All five prayers are required. Times use local `HH:mm` (24-hour); either azaan or
   jamaat may be null, but not both. Estimated azaan requires an azaan time.
 - `jummaTimes` supports up to ten congregations with unique sequences (1–10);
-  an empty array is allowed. Returned sequences are sorted.
+  an empty array is allowed. Returned sequences are sorted and include `namazType: "jumma"`.
 - Use an IANA timezone, for example `Asia/Kolkata`. Dates are inclusive and use
   that timezone. `effectiveUntil: null` means no end date.
 - The same mosque and `effectiveFrom` replace the complete schedule atomically.
@@ -193,20 +197,24 @@ Example response (abbreviated; the draft contains all five prayers):
     "provider": "google-vision",
     "requiresReview": true,
     "draft": {
-      "prayerTimes": {
-        "fajr": { "azaan": "05:00", "jamaat": "05:15", "isAzaanEstimated": false }
-      },
-      "jummaTimes": [{ "sequence": 1, "azaan": "13:00", "jamaat": "13:10", "isAzaanEstimated": false }],
+      "prayerTimes": [
+        { "namazType": "fajr", "azaan": "05:00", "jamaat": "05:15", "isAzaanEstimated": false }
+      ],
+      "jummaTimes": [{ "namazType": "jumma", "sequence": 1, "azaan": "13:00", "jamaat": "13:10", "isAzaanEstimated": false }],
       "source": "OCR",
       "imageUrl": "https://your-bucket.s3.ap-southeast-2.amazonaws.com/clock-images/generated-uuid"
     },
-    "detectedTimes": {
-      "fajr": [{ "rawText": "05:00", "time": "05:00", "type": "azaan", "periodInferred": true, "confidence": 99 }]
-    },
+    "detectedTimes": [
+      { "namazType": "fajr", "times": [{ "rawText": "05:00", "time": "05:00", "type": "azaan", "periodInferred": true, "confidence": 99 }] }
+    ],
     "warnings": ["Confirm inferred AM/PM and the extracted times before saving."]
   }
 }
 ```
+
+Render `ocr.draft.prayerTimes` and `jummaTimes` by iterating their objects;
+use `namazType` for the prayer identity. `ocr.detectedTimes` is an array of
+`{ namazType, times }` groups, including groups with no detected candidates.
 
 Frontend flow:
 
@@ -223,7 +231,7 @@ English, Urdu, Arabic or Hindi, including mixed-language boards and common spell
 variants. Latin, Arabic-Indic, Urdu/Persian and Devanagari digits normalize to the
 same `HH:mm` response format. Arabic diacritics and presentation forms, Hindi
 nukta variants, and RTL formatting marks are normalized for matching. Original
-OCR line text is retained as `detectedTimes.*[].rawText` for review; extracted
+OCR line text is retained as `detectedTimes[].times[].rawText` for review; extracted
 content is treated as data and never executed or fed to an agent.
 
 Azaan and jamaat are extracted together. No `timeType` selection is required.

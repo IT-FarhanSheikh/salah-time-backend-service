@@ -25,11 +25,17 @@ export const scheduleSchema = {
     placeId: { type: ['string', 'null'], minLength: 1, maxLength: 255, pattern: '^[A-Za-z0-9_-]+$' },
     mosqueName: { type: 'string', minLength: 1, maxLength: 255, pattern: '\\S' },
     timezone: { type: 'string', minLength: 1, maxLength: 100 },
-    prayerTimes: { type: 'object', additionalProperties: false, required: prayers,
-      properties: Object.fromEntries(prayers.map(name => [name, prayer])) },
+    prayerTimes: { anyOf: [
+      { type: 'object', additionalProperties: false, required: prayers,
+        properties: Object.fromEntries(prayers.map(name => [name, prayer])) },
+      { type: 'array', minItems: prayers.length, maxItems: prayers.length, items: {
+        ...prayer, required: [...prayer.required, 'namazType'],
+        properties: { ...prayer.properties, namazType: { type: 'string', enum: prayers } },
+      } },
+    ] },
     jummaTimes: { type: 'array', maxItems: 10, items: {
       ...prayer, required: [...prayer.required, 'sequence'],
-      properties: { ...prayer.properties, sequence: { type: 'integer', minimum: 1, maximum: 10 } },
+      properties: { ...prayer.properties, namazType: { type: 'string', const: 'jumma' }, sequence: { type: 'integer', minimum: 1, maximum: 10 } },
     } },
     effectiveFrom: date,
     effectiveUntil: { ...date, type: ['string', 'null'] },
@@ -38,6 +44,30 @@ export const scheduleSchema = {
     remarks: { type: ['string', 'null'], maxLength: 2000 },
   },
 };
+
+// Keep the stored JSON compatible with existing schedules; expose arrays at the API boundary.
+export function formatSchedule(schedule) {
+  if (!schedule) return null;
+  return {
+    ...schedule,
+    prayerTimes: Array.isArray(schedule.prayerTimes) ? schedule.prayerTimes
+      : Object.entries(schedule.prayerTimes).map(([namazType, times]) => ({ namazType, ...times })),
+    jummaTimes: schedule.jummaTimes.map(times => ({ ...times, namazType: 'jumma' })),
+  };
+}
+
+export function normalizeSchedule(schedule) {
+  const entries = schedule.prayerTimes;
+  if (Array.isArray(entries) && new Set(entries.map(item => item.namazType)).size !== prayers.length) {
+    throw new ScheduleError('Each daily namazType must appear exactly once', 400);
+  }
+  return {
+    ...schedule,
+    prayerTimes: Array.isArray(entries)
+      ? Object.fromEntries(entries.map(({ namazType, ...times }) => [namazType, times])) : entries,
+    jummaTimes: schedule.jummaTimes.map(({ namazType, ...times }) => times),
+  };
+}
 
 export function validateSchedule(value) {
   try { new Intl.DateTimeFormat('en', { timeZone: value.timezone }); }

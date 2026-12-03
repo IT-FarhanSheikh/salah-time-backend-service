@@ -67,7 +67,7 @@ test('upload returns a reviewable OCR draft with the stored image URL without wr
     apiToken: 'test-token',
     prayerOcr: { extract: async input => {
       assert.deepEqual(input, { imageId, contentType: 'image/jpeg' });
-      return { status: 'partial', requiresReview: true, draft: { prayerTimes: { fajr: { azaan: '05:25', jamaat: null, isAzaanEstimated: false } }, jummaTimes: [], source: 'OCR' } };
+      return { status: 'partial', requiresReview: true, detectedTimes: { fajr: [{ time: '05:25', type: 'azaan' }] }, draft: { prayerTimes: { fajr: { azaan: '05:25', jamaat: null, isAzaanEstimated: false } }, jummaTimes: [], source: 'OCR' } };
     } },
   });
   t.after(() => app.close());
@@ -77,7 +77,8 @@ test('upload returns a reviewable OCR draft with the stored image URL without wr
   assert.equal(response.statusCode, 201);
   assert.equal(response.headers['cache-control'], 'no-store');
   assert.equal(response.json().ocr.draft.imageUrl, await storage.getUrl());
-  assert.equal(response.json().ocr.draft.prayerTimes.fajr.azaan, '05:25');
+  assert.deepEqual(response.json().ocr.draft.prayerTimes, [{ namazType: 'fajr', azaan: '05:25', jamaat: null, isAzaanEstimated: false }]);
+  assert.deepEqual(response.json().ocr.detectedTimes, [{ namazType: 'fajr', times: [{ time: '05:25', type: 'azaan' }] }]);
 });
 
 test('successful upload survives OCR failure and supports upload-only requests', async t => {

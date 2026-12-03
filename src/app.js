@@ -1,11 +1,13 @@
 import Fastify from 'fastify';
 import { PrayerOcrError } from './prayer-ocr.js';
-import { ScheduleError, scheduleSchema, validateSchedule } from './prayer-schedules.js';
+import { ScheduleError, scheduleSchema, validateSchedule, formatSchedule, normalizeSchedule } from './prayer-schedules.js';
 import { timingSafeEqual } from 'node:crypto';
 import multipart from '@fastify/multipart';
 import { fileTypeFromBuffer } from 'file-type';
 import { GooglePlacesConfigurationError, GooglePhotoUnavailableError, PHOTO_NAME_PATTERN } from './google.js';
 import { ImageStorageConfigurationError } from './images.js';
+
+const formatMosques = mosques => mosques.map(mosque => ({ ...mosque, prayerSchedule: formatSchedule(mosque.prayerSchedule) }));
 
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 const IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif']);
@@ -66,7 +68,10 @@ export function buildApp(repository, google, images, { apiToken = process.env.AP
       try {
         if (!prayerOcr) throw new PrayerOcrError('OCR_NOT_CONFIGURED');
         ocr = await prayerOcr.extract({ imageId: uploaded.imageId, contentType: detected.mime });
-        if (ocr.draft) ocr.draft.imageUrl = uploaded.url;
+        if (ocr.draft) ocr.draft = { ...formatSchedule(ocr.draft), imageUrl: uploaded.url };
+        if (ocr.detectedTimes) {
+          ocr.detectedTimes = Object.entries(ocr.detectedTimes).map(([namazType, times]) => ({ namazType, times }));
+        }
       } catch (error) {
         // Keep a successfully stored image usable even if OCR is unavailable.
         const errorCode = error instanceof PrayerOcrError ? error.code : 'OCR_UPSTREAM_ERROR';
@@ -133,8 +138,9 @@ export function buildApp(repository, google, images, { apiToken = process.env.AP
   app.put('/v1/mosques/prayer-times', { schema: { body: scheduleSchema } }, async (request, reply) => {
     reply.header('Cache-Control', 'no-store');
     try {
-      validateSchedule(request.body);
-      return { data: await repository.savePrayerSchedule(request.body) };
+      const schedule = normalizeSchedule(request.body);
+      validateSchedule(schedule);
+      return { data: formatSchedule(await repository.savePrayerSchedule(schedule)) };
     } catch (error) {
       if (error instanceof ScheduleError) return reply.code(error.statusCode).send({ error: error.message });
       request.log.error({ err: error }, 'Prayer schedule save failed');
@@ -160,14 +166,14 @@ export function buildApp(repository, google, images, { apiToken = process.env.AP
     reply.header('Cache-Control', 'no-store');
     const query = { ...request.query, radiusKm: request.query.radiusKm ?? 3 };
     const local = await repository.findNearby(query);
-    if (local.length && !query.discover) return { data: local, discoverySource: 'database' };
+    if (local.length && !query.discover) return { data: formatMosques(local), discoverySource: 'database' };
 
     let discovered;
     try {
       discovered = await google.findNearby(query);
     } catch (error) {
       request.log.error({ err: error }, 'Google Places search failed');
-      if (local.length) return { data: local, discoverySource: 'database', googleUnavailable: true };
+      if (local.length) return { data: formatMosques(local), discoverySource: 'database', googleUnavailable: true };
       const unconfigured = error instanceof GooglePlacesConfigurationError;
       return reply.code(unconfigured ? 503 : 502).send({
         error: unconfigured ? 'Google Places is not configured' : 'Nearby discovery is temporarily unavailable',
@@ -191,7 +197,7 @@ export function buildApp(repository, google, images, { apiToken = process.env.AP
     const data = [...byPlaceId.values()]
       .sort((a, b) => a.distanceKm - b.distanceKm || a.placeId.localeCompare(b.placeId))
       .slice(0, 20);
-    return { data, discoverySource: local.length ? 'mixed' : 'google' };
+    return { data: formatMosques(data), discoverySource: local.length ? 'mixed' : 'google' };
   });
 
   return app;
