@@ -333,3 +333,35 @@ load environment changes. No new database migration is required beyond `002`.
 Both providers have a ten-second extraction timeout. The feature has unit/route
 coverage with simulated provider output, but live multilingual/LED-image
 recognition remains to be checked after credentials are configured.
+
+## Gemini image upload for comparison
+
+`POST /v1/gemini/upload?extractTimings=true` accepts the same multipart `image`
+field and bearer token as `/v1/images`, with the same 8 MiB limit. It stores the
+image in S3 and extracts a draft with Gemini 3.8 Flash; `/v1/images` continues to
+use its existing OCR provider. Each request uploads a separate S3 object.
+
+```bash
+curl "$BASE_URL/v1/gemini/upload?extractTimings=true" \
+  -H "Authorization: Bearer $API_TOKEN" \
+  -F "image=@/path/to/mosque-clock.jpg"
+```
+
+Response: `201 { imageId, url, ocr }`. The `ocr` object includes `provider: "gemini"`,
+`model`, `status`, `requiresReview: true`, `detectedTimes`, `warnings`, `draft`,
+and aggregate token `usage`. The draft uses the same `prayerTimes` and `jummaTimes`
+arrays with `namazName`; after review it can be sent to the existing save API.
+Unknown timing types remain in `detectedTimes` with `type: null`. Candidate
+confidence is null because Gemini does not provide calibrated OCR confidence.
+Ambiguous/conflicting timings and symbolic sunset rules require manual review.
+
+JPEG, PNG and WebP support extraction. HEIC/HEIF upload with `unsupported_format`.
+Set `extractTimings=false` for upload-only. Extraction failure preserves the image
+and returns `ocr.status: "unavailable"` with a safe `errorCode`. There is no
+provider fallback and no automatic database timing write.
+
+Use `GOOGLE_APPLICATION_CREDENTIALS` for the existing service account;
+`GOOGLE_CLOUD_PROJECT` optionally overrides the project from the JSON file.
+`GEMINI_MODEL` defaults to `gemini-3.8-flash`. The project needs the Agent Platform
+API enabled, billing and the service-account role `roles/aiplatform.user`.
+See [Gemini operations](ops/ocr.md) and [safe configuration example](ops/ocr.env.example).

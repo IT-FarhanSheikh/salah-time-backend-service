@@ -33,3 +33,12 @@ test('does not fall back to an API key or expose credential failures', async () 
     });
   }
 });
+
+test('supports a scoped service-account token for a separate Google endpoint', async () => {
+  const endpoint = 'https://aiplatform.googleapis.com/v1/projects/test-project';
+  const headers = await createVisionAuth({ keyFile: '/private/credential.json', apiKey: '',
+    scopes: ['https://www.googleapis.com/auth/cloud-platform'], endpoint,
+    googleAuth: { getRequestHeaders: async url => { assert.equal(url, endpoint); return new Headers({ authorization: 'Bearer test' }); } },
+  })();
+  assert.equal(headers.authorization, 'Bearer test');
+});

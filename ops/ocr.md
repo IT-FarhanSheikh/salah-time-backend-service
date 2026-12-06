@@ -74,3 +74,41 @@ OCR_API_DISABLED, OCR_RATE_LIMITED,
 OCR_IMAGE_UNREADABLE, OCR_TIMEOUT or OCR_UPSTREAM_ERROR. Server logs include
 safe status/reason fields for Google failures; public responses retain the image
 URL so users can still enter timings manually.
+
+## Compare Gemini uploads
+
+`POST /v1/gemini/upload` uses Gemini on Vertex AI independently of the existing
+`POST /v1/images` OCR provider. Both accept the multipart `image` field (8 MiB),
+require the same bearer token and return `201` with the stored image and reviewable
+`ocr.draft`. Send the same photo to each route to compare extraction. Each upload
+creates its own S3 object. Neither route saves prayer timings automatically.
+
+Gemini uses the same `GOOGLE_APPLICATION_CREDENTIALS` service-account file, with
+an OAuth cloud-platform scope and automatic token refresh. No Gemini API key is
+required. Enable `aiplatform.googleapis.com`, billing, and grant the service account
+`roles/aiplatform.user` on its Google project. `GOOGLE_CLOUD_PROJECT` is optional:
+the default is `project_id` in the credential JSON. `GEMINI_MODEL` defaults to
+`gemini-3.8-flash` on the global endpoint. Use this supported model; 2.5 Flash is
+retired. No new AWS permissions or database migration are needed.
+
+The provider sends the uploaded image bytes inline, not a client-controlled URL.
+Inference is bounded to 20 seconds, 4096 output tokens and LOW thinking, with no
+automatic retries. JPEG, PNG and WebP support extraction; HEIC/HEIF remain uploaded
+but return `unsupported_format`. `extractTimings=false` skips inference entirely.
+
+Gemini returns the same `namazName` arrays as Vision, plus `ocr.model` and `ocr.usage`
+(input, response, reasoning and total token counts). `detectedTimes[].times[].confidence`
+is null: the model does not supply calibrated OCR confidence. All drafts require
+review. Explicit types populate fields; unclassified readings stay in detectedTimes.
+Inferred AM/PM is normalized using prayer names and flagged for confirmation;
+explicit periods are preserved. Duplicate readings are reconciled per prayer,
+time and Jumma sequence. Conflicting values leave the affected field null.
+Nonnumeric sunset rules remain warnings; numeric times are never calculated.
+
+Malformed/truncated/blocked model responses return `ocr.status=unavailable` and
+`OCR_INVALID_RESPONSE`; unavailable models return `OCR_MODEL_UNAVAILABLE`.
+Authentication, rate limits, timeout and upstream failures use the existing safe
+OCR error codes. Successful S3 uploads are preserved when extraction fails.
+Provider output, image bytes and tokens are not logged. Invocation costs are
+separate from Cloud Vision and AWS; compare quality and token usage before choosing
+a default provider. The Gemini route does not silently fall back to Vision.

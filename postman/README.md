@@ -93,3 +93,10 @@ Nearby schedules return the same array format, including older database records.
 `placeId`, then send `GET /v1/mosques/by-place-id/{{placeId}}`. You can set the
 variable manually. Returns one mosque with its active `prayerSchedule`, photos
 and identity; it does not require location coordinates or write to the database.
+
+**Compare Gemini:** select the same `imageFile` for **Upload image** and **Upload
+image with Gemini**. The latter sends `POST /v1/gemini/upload?extractTimings=true`
+and captures `geminiPrayerScheduleDraft` separately from the Vision request's
+`prayerScheduleDraft`. Compare candidate times, warnings, typed draft fields and
+`ocr.usage`; each request stores its own S3 image. Both responses require review
+before using the save request. No timings are written by either upload.

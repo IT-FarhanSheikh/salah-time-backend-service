@@ -12,6 +12,8 @@ export function createVisionAuth({
   keyFile = process.env.GOOGLE_APPLICATION_CREDENTIALS,
   apiKey = process.env.GOOGLE_VISION_API_KEY,
   googleAuth,
+  scopes = ['https://www.googleapis.com/auth/cloud-vision'],
+  endpoint = 'https://vision.googleapis.com/v1/images:annotate',
 } = {}) {
   let auth = googleAuth;
   return async () => {
@@ -24,12 +26,12 @@ export function createVisionAuth({
           }
           auth = new JWT({
             email: credentials.client_email, key: credentials.private_key, keyId: credentials.private_key_id,
-            scopes: ['https://www.googleapis.com/auth/cloud-vision'],
+            scopes,
             transporterOptions: { timeout: 5000, retry: false },
           });
         }
         // JWT caches access tokens and refreshes them before expiry.
-        return Object.fromEntries((await auth.getRequestHeaders('https://vision.googleapis.com/v1/images:annotate')).entries());
+        return Object.fromEntries((await auth.getRequestHeaders(endpoint)).entries());
       } catch (error) {
         throw new VisionAuthError(['ENOENT', 'EACCES', 'OCR_NOT_CONFIGURED'].includes(error.code) ? 'OCR_NOT_CONFIGURED' : 'OCR_ACCESS_DENIED');
       }

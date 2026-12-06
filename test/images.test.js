@@ -110,3 +110,52 @@ test('returns a safe OCR error code while preserving a successfully uploaded ima
   assert.equal(response.json().ocr.errorCode, 'OCR_ACCESS_DENIED');
   assert.equal(response.json().ocr.draft, null);
 });
+
+test('Gemini upload uses its own extractor, retains the shared response contract and never saves timings', async t => {
+  const bytes = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]);
+  const { createGeminiOcr } = await import('../src/gemini-ocr.js');
+  const geminiOcr = createGeminiOcr({ projectId: 'test-project', authHeaders: async () => ({}), fetchImpl: async (_url, options) => {
+    assert.equal(JSON.parse(options.body).contents[0].parts[1].inlineData.data, bytes.toString('base64'));
+    return Response.json({ candidates: [{ finishReason: 'STOP', content: { parts: [{ text: JSON.stringify({ warnings: [], readings: [
+      { namazName: 'asr', time: '04:30', timingType: 'jamaat', periodInferred: true, sequence: 1, evidence: 'Asr Jamaat 4:30' },
+    ] }) }] } }] });
+  } });
+  const app = buildApp({ savePrayerSchedule: () => assert.fail('Review required') }, google, storage, {
+    apiToken: 'test-token', geminiOcr, prayerOcr: { extract: () => assert.fail('Must not call Vision') },
+  });
+  t.after(() => app.close());
+  const image = multipartImage(bytes);
+  const response = await app.inject({ method: 'POST', url: '/v1/gemini/upload', ...image,
+    headers: { ...image.headers, authorization: 'Bearer test-token' } });
+  assert.equal(response.statusCode, 201);
+  assert.equal(response.headers['cache-control'], 'no-store');
+  const body = response.json();
+  assert.equal(body.imageId, imageId);
+  assert.equal(body.ocr.provider, 'gemini');
+  assert.equal(body.ocr.requiresReview, true);
+  assert.equal(body.ocr.draft.imageUrl, await storage.getUrl());
+  assert.equal(body.ocr.draft.prayerTimes.find(item => item.namazName === 'asr').jamaat, '16:30');
+  assert.ok(Array.isArray(body.ocr.detectedTimes));
+  assert.equal((await app.inject({ method: 'POST', url: '/v1/gemini/upload', ...image })).statusCode, 401);
+});
+
+test('Gemini upload supports upload-only and preserves images on extraction failure', async t => {
+  let calls = 0;
+  const { PrayerOcrError } = await import('../src/prayer-ocr.js');
+  const app = buildApp(repository, google, storage, { geminiOcr: { extract: async () => { calls++; throw new PrayerOcrError('OCR_MODEL_UNAVAILABLE'); } } });
+  t.after(() => app.close());
+  const image = multipartImage(Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]));
+  const skipped = await app.inject({ method: 'POST', url: '/v1/gemini/upload?extractTimings=false', ...image });
+  assert.equal(skipped.json().ocr.status, 'skipped');
+  assert.equal(calls, 0);
+  const failed = await app.inject({ method: 'POST', url: '/v1/gemini/upload', ...image });
+  assert.equal(failed.statusCode, 201);
+  assert.equal(failed.json().url, await storage.getUrl());
+  assert.equal(failed.json().ocr.errorCode, 'OCR_MODEL_UNAVAILABLE');
+  assert.equal(calls, 1);
+  const invalid = await app.inject({ method: 'POST', url: '/v1/gemini/upload', ...multipartImage(Buffer.from('not an image')) });
+  assert.equal(invalid.statusCode, 415);
+  const oversized = await app.inject({ method: 'POST', url: '/v1/gemini/upload', ...multipartImage(Buffer.alloc(8 * 1024 * 1024 + 1, 1)) });
+  assert.equal(oversized.statusCode, 413);
+  assert.equal(calls, 1);
+});

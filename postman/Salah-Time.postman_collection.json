@@ -208,6 +208,47 @@
       "response": []
     },
     {
+      "name": "Upload image with Gemini",
+      "request": {
+        "method": "POST",
+        "header": [],
+        "url": "{{baseUrl}}/v1/gemini/upload?extractTimings=true",
+        "description": "Compare the same imageFile against Upload image (Vision) using Gemini 3.8 Flash. Same multipart image field, bearer token, 8 MiB limit and namazName draft arrays. Each request creates an S3 object. JPEG/PNG/WebP support extraction; HEIC/HEIF return unsupported_format. Requires GOOGLE_APPLICATION_CREDENTIALS, enabled Agent Platform API and roles/aiplatform.user. Review all drafts; unknown timing types remain detected candidates. Does not save timings or fall back to Vision. Captures geminiPrayerScheduleDraft separately; token usage is returned under ocr.usage. extractTimings=false skips inference.",
+        "body": {
+          "mode": "formdata",
+          "formdata": [
+            {
+              "key": "image",
+              "type": "file",
+              "src": "{{imageFile}}"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 201\", () => pm.response.to.have.status(201));",
+              "const image = pm.response.json();",
+              "pm.test(\"Permanent HTTPS image URL\", () => pm.expect(image.url.startsWith(\"https://\")).to.eql(true));",
+              "pm.test(\"No URL expiry\", () => pm.expect(image).not.to.have.property(\"expiresInSeconds\"));",
+              "pm.environment.set(\"imageId\", image.imageId);",
+              "pm.environment.set(\"imageUrl\", image.url);",
+              "pm.test(\"OCR status returned\", () => pm.expect(image.ocr.status).to.be.oneOf([\"completed\", \"partial\", \"no_timings\", \"unavailable\", \"unsupported_format\", \"skipped\"]));",
+              "if (image.ocr.draft) { pm.environment.set(\"geminiPrayerScheduleDraft\", JSON.stringify(image.ocr.draft)); } else { pm.environment.unset(\"geminiPrayerScheduleDraft\"); }",
+              "if (image.ocr.draft) { pm.test(\"Both prayer timing fields returned\", () => { image.ocr.draft.prayerTimes.forEach(prayer => { pm.expect(prayer).to.have.all.keys(\"namazName\", \"azaan\", \"jamaat\", \"isAzaanEstimated\"); }); }); }",
+              "if (image.ocr.draft) { pm.test(\"Gemini provider\", () => pm.expect(image.ocr.provider).to.eql(\"gemini\")); pm.test(\"Review required\", () => pm.expect(image.ocr.requiresReview).to.eql(true)); }",
+              "if (image.ocr.usage) pm.environment.set(\"geminiTokenUsage\", JSON.stringify(image.ocr.usage));"
+            ]
+          }
+        }
+      ],
+      "response": []
+    },
+    {
       "name": "Get public image URL",
       "request": {
         "method": "GET",

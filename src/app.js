@@ -12,7 +12,7 @@ const formatMosques = mosques => mosques.map(mosque => ({ ...mosque, prayerSched
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 const IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif']);
 
-export function buildApp(repository, google, images, { apiToken = process.env.API_TOKEN, prayerOcr } = {}) {
+export function buildApp(repository, google, images, { apiToken = process.env.API_TOKEN, prayerOcr, geminiOcr } = {}) {
   const app = Fastify({ logger: true, routerOptions: { maxParamLength: 255 }, ajv: { customOptions: { removeAdditional: false } } });
   app.register(multipart, { limits: { files: 1, fields: 0, parts: 1, fileSize: MAX_IMAGE_BYTES } });
 
@@ -28,12 +28,13 @@ export function buildApp(repository, google, images, { apiToken = process.env.AP
 
   app.get('/health', async () => ({ status: 'ok' }));
 
-  app.post('/v1/images', {
+  const uploadOptions = {
     schema: { querystring: {
       type: 'object', additionalProperties: false,
       properties: { extractTimings: { type: 'boolean', default: true }, timeType: { type: 'string', enum: ['azaan', 'jamaat'], description: 'Deprecated; both timing types are extracted automatically' } },
     } },
-  }, async (request, reply) => {
+  };
+  const uploadImage = (extractor, inlineImage = false) => async (request, reply) => {
     reply.header('Cache-Control', 'no-store');
     let file;
     let buffer;
@@ -66,8 +67,8 @@ export function buildApp(repository, google, images, { apiToken = process.env.AP
       if (!request.query.extractTimings) return reply.code(201).send({ ...uploaded, ocr: { status: 'skipped', draft: null } });
       let ocr;
       try {
-        if (!prayerOcr) throw new PrayerOcrError('OCR_NOT_CONFIGURED');
-        ocr = await prayerOcr.extract({ imageId: uploaded.imageId, contentType: detected.mime });
+        if (!extractor) throw new PrayerOcrError('OCR_NOT_CONFIGURED');
+        ocr = await extractor.extract({ imageId: uploaded.imageId, contentType: detected.mime, ...(inlineImage ? { buffer } : {}) });
         if (ocr.draft) ocr.draft = { ...formatSchedule(ocr.draft), imageUrl: uploaded.url };
         if (ocr.detectedTimes) {
           ocr.detectedTimes = Object.entries(ocr.detectedTimes).map(([namazName, times]) => ({ namazName, times }));
@@ -86,7 +87,9 @@ export function buildApp(repository, google, images, { apiToken = process.env.AP
         error: unconfigured ? 'Image storage is not configured' : 'Image upload failed',
       });
     }
-  });
+  };
+  app.post('/v1/images', uploadOptions, uploadImage(prayerOcr));
+  app.post('/v1/gemini/upload', uploadOptions, uploadImage(geminiOcr, true));
 
   app.get('/v1/images/:imageId/url', {
     schema: {
