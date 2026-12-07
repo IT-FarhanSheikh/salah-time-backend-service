@@ -18,6 +18,9 @@ test('looks up database details without Google and returns dynamic prayer arrays
   assert.equal(response.headers['cache-control'], 'no-store');
   assert.equal(response.json().data.mosqueId, 'mosque-1');
   assert.equal(response.json().data.prayerSchedule.prayerTimes[0].namazName, 'fajr');
+  assert.deepEqual(response.json().data.prayerTimes, response.json().data.prayerSchedule.prayerTimes);
+  assert.deepEqual(response.json().data.jummaTimes, response.json().data.prayerSchedule.jummaTimes);
+  assert.equal(response.json().data.timezone, schedule.timezone);
   assert.equal(response.json().data.distanceKm, undefined);
 });
 
@@ -61,6 +64,9 @@ test('returns null for missing mosques and sanitized dependency failures; preser
     if (saved) {
       assert.equal(response.json().googleUnavailable, true);
       assert.equal(response.json().data.prayerSchedule.prayerTimes[0].namazName, 'fajr');
+  assert.deepEqual(response.json().data.prayerTimes, response.json().data.prayerSchedule.prayerTimes);
+  assert.deepEqual(response.json().data.jummaTimes, response.json().data.prayerSchedule.jummaTimes);
+  assert.equal(response.json().data.timezone, schedule.timezone);
     }
   }
   const app = buildApp({ findByPlaceId: async () => { throw new Error('database secret'); } }, {});

@@ -8,7 +8,13 @@ import { fileTypeFromBuffer } from 'file-type';
 import { GooglePlacesConfigurationError, GooglePhotoUnavailableError, PHOTO_NAME_PATTERN } from './google.js';
 import { ImageStorageConfigurationError } from './images.js';
 
-const formatMosques = mosques => mosques.map(mosque => ({ ...mosque, prayerSchedule: formatSchedule(mosque.prayerSchedule) }));
+const formatMosques = mosques => mosques.map(mosque => {
+  const prayerSchedule = formatSchedule(mosque.prayerSchedule);
+  return { ...mosque, prayerSchedule, timingAvailable: Boolean(prayerSchedule),
+    timezone: prayerSchedule?.timezone ?? null,
+    prayerTimes: prayerSchedule?.prayerTimes ?? [], jummaTimes: prayerSchedule?.jummaTimes ?? [],
+  };
+});
 
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 const IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif']);

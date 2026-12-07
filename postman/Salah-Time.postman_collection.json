@@ -47,7 +47,7 @@
         "method": "GET",
         "header": [],
         "url": "{{baseUrl}}/v1/mosques/nearby?lat={{latitude}}&lng={{longitude}}&radiusKm={{radiusKm}}",
-        "description": "Currently expects 503 because the Google key is unset. Set expectedNearbyStatus=200 after configuring it."
+        "description": "Currently expects 503 because the Google key is unset. Set expectedNearbyStatus=200 after configuring it. Each mosque includes top-level prayerTimes/jummaTimes arrays with namazName and timezone, using its active saved schedule. Unavailable timings are empty arrays with timingAvailable=false and timezone=null. The full prayerSchedule remains included."
       },
       "event": [
         {
@@ -60,7 +60,8 @@
               "if (expected === 200) { pm.test(\"Mosque array\", () => pm.expect(pm.response.json().data).to.be.an(\"array\")); } else { pm.test(\"Google key pending\", () => pm.expect(pm.response.json().error).to.eql(\"Google Places is not configured\")); }",
               "pm.environment.unset(\"photoName\");",
               "if (pm.response.code === 200) { const place = pm.response.json().data.find(place => place.photos?.length); if (place) pm.environment.set(\"photoName\", place.photos[0].name); }",
-              "if (pm.response.code === 200) { const mosque = pm.response.json().data[0]; if (mosque) pm.collectionVariables.set(\"placeId\", mosque.placeId); }"
+              "if (pm.response.code === 200) { const mosque = pm.response.json().data[0]; if (mosque) pm.collectionVariables.set(\"placeId\", mosque.placeId); }",
+              "if (pm.response.code === 200) { pm.test(\"Prayer times on every mosque\", () => { pm.response.json().data.forEach(mosque => { pm.expect(mosque.prayerTimes).to.be.an(\"array\"); pm.expect(mosque.jummaTimes).to.be.an(\"array\"); if (mosque.prayerSchedule) { pm.expect(mosque.prayerTimes).to.eql(mosque.prayerSchedule.prayerTimes); pm.expect(mosque.timezone).to.eql(mosque.prayerSchedule.timezone); } else { pm.expect(mosque.prayerTimes).to.eql([]); pm.expect(mosque.jummaTimes).to.eql([]); pm.expect(mosque.timezone).to.eql(null); pm.expect(mosque.timingAvailable).to.eql(false); } }); }); }"
             ]
           }
         }
@@ -73,7 +74,7 @@
         "method": "GET",
         "header": [],
         "url": "{{baseUrl}}/v1/mosques/nearby?lat={{latitude}}&lng={{longitude}}&radiusKm={{radiusKm}}&discover=true",
-        "description": ""
+        "description": " Each mosque includes top-level prayerTimes/jummaTimes arrays with namazName and timezone, using its active saved schedule. Unavailable timings are empty arrays with timingAvailable=false and timezone=null. The full prayerSchedule remains included."
       },
       "event": [
         {
@@ -86,7 +87,8 @@
               "if (expected === 200) { pm.test(\"Mosque array\", () => pm.expect(pm.response.json().data).to.be.an(\"array\")); } else { pm.test(\"Google key pending\", () => pm.expect(pm.response.json().error).to.eql(\"Google Places is not configured\")); }",
               "pm.environment.unset(\"photoName\");",
               "if (pm.response.code === 200) { const place = pm.response.json().data.find(place => place.photos?.length); if (place) pm.environment.set(\"photoName\", place.photos[0].name); }",
-              "if (pm.response.code === 200) { const mosque = pm.response.json().data[0]; if (mosque) pm.collectionVariables.set(\"placeId\", mosque.placeId); }"
+              "if (pm.response.code === 200) { const mosque = pm.response.json().data[0]; if (mosque) pm.collectionVariables.set(\"placeId\", mosque.placeId); }",
+              "if (pm.response.code === 200) { pm.test(\"Prayer times on every mosque\", () => { pm.response.json().data.forEach(mosque => { pm.expect(mosque.prayerTimes).to.be.an(\"array\"); pm.expect(mosque.jummaTimes).to.be.an(\"array\"); if (mosque.prayerSchedule) { pm.expect(mosque.prayerTimes).to.eql(mosque.prayerSchedule.prayerTimes); pm.expect(mosque.timezone).to.eql(mosque.prayerSchedule.timezone); } else { pm.expect(mosque.prayerTimes).to.eql([]); pm.expect(mosque.jummaTimes).to.eql([]); pm.expect(mosque.timezone).to.eql(null); pm.expect(mosque.timingAvailable).to.eql(false); } }); }); }"
             ]
           }
         }
@@ -99,7 +101,7 @@
         "method": "GET",
         "header": [],
         "url": "{{baseUrl}}/v1/mosques/by-place-id/{{placeId}}",
-        "description": "Read-only lookup. Run nearby first to capture placeId or set the collection variable manually. Checks MySQL first; incomplete or missing local details use Google Place Details (New). Returns one mosque with photos and its active prayerSchedule using dynamic prayer arrays, or null when no schedule exists. Does not create database records. Unknown/non-mosque places return 200 with data: null; Google failures return 502 or 503 unless local data is available."
+        "description": "Read-only lookup. Run nearby first to capture placeId or set the collection variable manually. Checks MySQL first; incomplete or missing local details use Google Place Details (New). Returns one mosque with photos and its active prayerSchedule using dynamic prayer arrays, or null when no schedule exists. Does not create database records. Unknown/non-mosque places return 200 with data: null; Google failures return 502 or 503 unless local data is available. Also includes top-level prayerTimes, jummaTimes and timezone, matching nearby list items."
       },
       "event": [
         {

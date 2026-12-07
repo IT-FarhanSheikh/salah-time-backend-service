@@ -7,7 +7,7 @@ const local = {
   mosqueId: 'local-1', placeId: 'google-1', name: 'Community Mosque', address: null,
   latitude: 17.4, longitude: 78.4, distanceKm: 0.5, timingAvailable: true, source: 'community',
   prayerSchedule: {
-    timezone: 'Asia/Kolkata', jummaTimes: [],
+    timezone: 'Asia/Kolkata', jummaTimes: [{ sequence: 1, azaan: '13:00', jamaat: '13:30', isAzaanEstimated: false }],
     prayerTimes: { fajr: { azaan: '05:00', jamaat: '05:15', isAzaanEstimated: true } },
   },
 };
@@ -24,6 +24,9 @@ test('uses MySQL results without calling Google', async () => {
   assert.equal(response.json().discoverySource, 'database');
   assert.equal(calls, 0);
   assert.deepEqual(response.json().data[0].prayerSchedule, formatSchedule(local.prayerSchedule));
+  assert.deepEqual(response.json().data[0].prayerTimes, formatSchedule(local.prayerSchedule).prayerTimes);
+  assert.deepEqual(response.json().data[0].jummaTimes, formatSchedule(local.prayerSchedule).jummaTimes);
+  assert.equal(response.json().data[0].timezone, 'Asia/Kolkata');
   await app.close();
 });
 
@@ -33,6 +36,10 @@ test('falls back to Google when MySQL has no results', async () => {
   assert.equal(response.statusCode, 200);
   assert.deepEqual(response.json().data.map(item => item.placeId), ['google-2']);
   assert.equal(response.json().data[0].prayerSchedule, null);
+  assert.deepEqual(response.json().data[0].prayerTimes, []);
+  assert.deepEqual(response.json().data[0].jummaTimes, []);
+  assert.equal(response.json().data[0].timezone, null);
+  assert.equal(response.json().data[0].timingAvailable, false);
   await app.close();
 });
 
@@ -45,6 +52,8 @@ test('discovery merges by Place ID and prefers community timing data', async () 
   assert.equal(response.statusCode, 200);
   assert.equal(response.json().data.length, 2);
   assert.equal(response.json().data[0].timingAvailable, true);
+  assert.deepEqual(response.json().data[0].prayerTimes, formatSchedule(local.prayerSchedule).prayerTimes);
+  assert.deepEqual(response.json().data[1].prayerTimes, []);
   assert.equal(response.json().data[0].photos[0].name, 'places/google-1/photos/image');
   assert.equal(response.headers['cache-control'], 'no-store');
   await app.close();
@@ -69,6 +78,9 @@ test('attaches contributed timings to a Google-only listing', async () => {
   assert.equal(response.statusCode, 200);
   assert.equal(response.json().data[0].mosqueId, 'saved-2');
   assert.deepEqual(response.json().data[0].prayerSchedule, formatSchedule(local.prayerSchedule));
+  assert.deepEqual(response.json().data[0].prayerTimes, formatSchedule(local.prayerSchedule).prayerTimes);
+  assert.deepEqual(response.json().data[0].jummaTimes, formatSchedule(local.prayerSchedule).jummaTimes);
+  assert.equal(response.json().data[0].timezone, 'Asia/Kolkata');
   assert.equal(response.json().data[0].timingAvailable, true);
   await app.close();
 });
@@ -80,6 +92,8 @@ test('Google failure fallback returns stored timings as dynamic arrays', async t
   const response = await app.inject('/v1/mosques/nearby?lat=17.4&lng=78.4&discover=true');
   assert.equal(response.statusCode, 200);
   assert.equal(response.json().googleUnavailable, true);
+  assert.deepEqual(response.json().data[0].prayerTimes, formatSchedule(local.prayerSchedule).prayerTimes);
+  assert.deepEqual(response.json().data[0].jummaTimes, formatSchedule(local.prayerSchedule).jummaTimes);
   assert.deepEqual(response.json().data[0].prayerSchedule.prayerTimes, [
     { namazName: 'fajr', azaan: '05:00', jamaat: '05:15', isAzaanEstimated: true },
   ]);

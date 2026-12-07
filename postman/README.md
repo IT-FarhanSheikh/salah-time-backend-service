@@ -115,3 +115,8 @@ Save mosque prayer times payload now includes `userId: "{{userId}}"` so a confir
 save creates history. Uploads never create history. History is newest-first; pass
 the returned `nextCursor` as `cursor` for another page. Do not run user creation
 against a deployed API with the placeholder phone number.
+
+Nearby/discovery list items and Place ID details include top-level `prayerTimes`,
+`jummaTimes`, and `timezone` from the active saved schedule. Iterate by `namazName`.
+When no schedule is active, both arrays are empty, timezone is null and
+timingAvailable is false. The full `prayerSchedule` remains included.

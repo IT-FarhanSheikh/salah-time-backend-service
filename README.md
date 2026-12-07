@@ -105,6 +105,34 @@ to community records. See [Google Place Photos documentation](https://developers
 This photo feature is implemented and tested locally; deployment and live Google
 verification are still pending. No live Google API calls were made by the tests.
 
+## Prayer times in mosque listings
+
+Each mosque returned by `GET /v1/mosques/nearby` includes active saved timings
+directly as `prayerTimes`, `jummaTimes`, and `timezone`, including Google results
+linked to a saved schedule. The Place ID detail endpoint uses the same shape.
+`prayerSchedule` is also retained with the full schedule metadata.
+
+```json
+{
+  "placeId": "ChIJxxxxxxxxxxxxxxxx",
+  "name": "Example Mosque",
+  "timingAvailable": true,
+  "timezone": "Asia/Kolkata",
+  "prayerTimes": [
+    { "namazName": "fajr", "azaan": "05:00", "jamaat": "05:15", "isAzaanEstimated": false }
+  ],
+  "jummaTimes": [
+    { "namazName": "jumma", "sequence": 1, "azaan": "13:00", "jamaat": "13:30", "isAzaanEstimated": false }
+  ]
+}
+```
+
+The example is abbreviated; saved schedules contain all five daily prayers.
+Without an active saved schedule, `timingAvailable` is false, `timezone` and
+`prayerSchedule` are null, and both timing arrays are empty. Timings are read
+from our database, not generated or obtained from Google. This adds no database
+queries or extra Google calls. Effective-date/timezone selection remains unchanged.
+
 ## Get mosque by Place ID
 
 `GET /v1/mosques/by-place-id/:placeId` — bearer authentication. Use a `placeId`
