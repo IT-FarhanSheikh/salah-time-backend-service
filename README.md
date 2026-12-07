@@ -365,3 +365,33 @@ Use `GOOGLE_APPLICATION_CREDENTIALS` for the existing service account;
 `GEMINI_MODEL` defaults to `gemini-3.8-flash`. The project needs the Agent Platform
 API enabled, billing and the service-account role `roles/aiplatform.user`.
 See [Gemini operations](ops/ocr.md) and [safe configuration example](ops/ocr.env.example).
+
+## Claude Haiku image upload for comparison
+
+`POST /v1/claude/upload?extractTimings=true` accepts multipart field `image` and
+the existing backend bearer token. It uploads the image to S3 and reads timings
+using Claude Haiku 5.5 through Anthropic's API. Vision and Gemini remain available
+through their existing endpoints, so the same photo can be tested with all three.
+
+```bash
+curl "$BASE_URL/v1/claude/upload" \
+  -H "Authorization: Bearer $API_TOKEN" \
+  -F "image=@/path/to/mosque-clock.jpg"
+```
+
+Configure `ANTHROPIC_API_KEY` in the private backend environment. `CLAUDE_MODEL`
+defaults to `claude-haiku-5-5`. This requires Anthropic API access and available
+credits; Google credentials and backend API tokens do not authenticate to Claude.
+See [OCR configuration](ops/ocr.env.example) and [operations](ops/ocr.md).
+
+Returns `201 { imageId, url, ocr }` with `ocr.provider: "claude"`, `model`,
+`usage`, `requiresReview: true`, warnings and the same draft/detectedTimes arrays
+with `namazName`. Missing types are not guessed, conflicting fields stay null,
+and timings are never automatically saved. Review the original image before
+submitting the draft to the existing save API.
+
+JPEG/PNG/WebP support extraction. The upload limit is 8 MiB; Claude's encoded
+image limit allows approximately 7.5 MiB of binary image data for extraction.
+Larger images remain stored with `OCR_IMAGE_TOO_LARGE`. HEIC/HEIF remain uploaded
+with `unsupported_format`. Use `extractTimings=false` to skip inference. Provider
+failures preserve the uploaded image and return the safe extraction error code.

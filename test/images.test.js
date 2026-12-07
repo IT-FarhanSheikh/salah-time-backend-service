@@ -159,3 +159,49 @@ test('Gemini upload supports upload-only and preserves images on extraction fail
   assert.equal(oversized.statusCode, 413);
   assert.equal(calls, 1);
 });
+
+test('Claude upload returns namazName arrays via the shared handler and cannot save timings or invoke other providers', async t => {
+  const { createClaudeOcr } = await import('../src/claude-ocr.js');
+  const bytes = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]);
+  const claudeOcr = createClaudeOcr({ apiKey: 'test-key', fetchImpl: async (_url, options) => {
+    assert.equal(JSON.parse(options.body).messages[0].content[0].source.data, bytes.toString('base64'));
+    return Response.json({ type: 'message', stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify({ readings: [
+      { namazName: 'asr', time: '04:30', timingType: 'jamaat', periodInferred: true, sequence: 1, evidence: 'Asr Jamaat 4:30' },
+    ], warnings: [] }) }] });
+  } });
+  const neverCall = { extract: () => assert.fail('Must only call Claude') };
+  const app = buildApp({ savePrayerSchedule: () => assert.fail('Review required') }, google, storage, {
+    apiToken: 'test-token', claudeOcr, prayerOcr: neverCall, geminiOcr: neverCall,
+  });
+  t.after(() => app.close());
+  const image = multipartImage(bytes);
+  const response = await app.inject({ method: 'POST', url: '/v1/claude/upload', ...image, headers: { ...image.headers, authorization: 'Bearer test-token' } });
+  assert.equal(response.statusCode, 201);
+  const result = response.json();
+  assert.equal(result.ocr.provider, 'claude');
+  assert.equal(result.ocr.requiresReview, true);
+  assert.equal(result.ocr.draft.imageUrl, await storage.getUrl());
+  assert.equal(result.ocr.draft.prayerTimes.find(item => item.namazName === 'asr').jamaat, '16:30');
+  assert.ok(Array.isArray(result.ocr.detectedTimes));
+  assert.equal((await app.inject({ method: 'POST', url: '/v1/claude/upload', ...image })).statusCode, 401);
+});
+
+test('Claude upload-only skips extraction and failures preserve the stored image', async t => {
+  const { PrayerOcrError } = await import('../src/prayer-ocr.js');
+  let calls = 0;
+  const app = buildApp(repository, google, storage, { claudeOcr: { extract: async () => { calls++; throw new PrayerOcrError('OCR_NOT_CONFIGURED'); } } });
+  t.after(() => app.close());
+  const image = multipartImage(Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]));
+  const skipped = await app.inject({ method: 'POST', url: '/v1/claude/upload?extractTimings=false', ...image });
+  assert.equal(skipped.json().ocr.status, 'skipped');
+  assert.equal(calls, 0);
+  const failed = await app.inject({ method: 'POST', url: '/v1/claude/upload', ...image });
+  assert.equal(failed.statusCode, 201);
+  assert.equal(failed.json().url, await storage.getUrl());
+  assert.equal(failed.json().ocr.errorCode, 'OCR_NOT_CONFIGURED');
+  const invalid = await app.inject({ method: 'POST', url: '/v1/claude/upload', ...multipartImage(Buffer.from('not an image')) });
+  assert.equal(invalid.statusCode, 415);
+  const oversized = await app.inject({ method: 'POST', url: '/v1/claude/upload', ...multipartImage(Buffer.alloc(8 * 1024 * 1024 + 1, 1)) });
+  assert.equal(oversized.statusCode, 413);
+  assert.equal(calls, 1);
+});

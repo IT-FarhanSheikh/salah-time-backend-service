@@ -12,7 +12,7 @@ const formatMosques = mosques => mosques.map(mosque => ({ ...mosque, prayerSched
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 const IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif']);
 
-export function buildApp(repository, google, images, { apiToken = process.env.API_TOKEN, prayerOcr, geminiOcr } = {}) {
+export function buildApp(repository, google, images, { apiToken = process.env.API_TOKEN, prayerOcr, geminiOcr, claudeOcr } = {}) {
   const app = Fastify({ logger: true, routerOptions: { maxParamLength: 255 }, ajv: { customOptions: { removeAdditional: false } } });
   app.register(multipart, { limits: { files: 1, fields: 0, parts: 1, fileSize: MAX_IMAGE_BYTES } });
 
@@ -90,6 +90,7 @@ export function buildApp(repository, google, images, { apiToken = process.env.AP
   };
   app.post('/v1/images', uploadOptions, uploadImage(prayerOcr));
   app.post('/v1/gemini/upload', uploadOptions, uploadImage(geminiOcr, true));
+  app.post('/v1/claude/upload', uploadOptions, uploadImage(claudeOcr, true));
 
   app.get('/v1/images/:imageId/url', {
     schema: {

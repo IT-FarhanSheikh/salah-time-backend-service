@@ -249,6 +249,47 @@
       "response": []
     },
     {
+      "name": "Upload image with Claude Haiku",
+      "request": {
+        "method": "POST",
+        "header": [],
+        "url": "{{baseUrl}}/v1/claude/upload?extractTimings=true",
+        "description": "Compare imageFile with Vision and Gemini using the direct Anthropic API (Claude Haiku 5.5). Same bearer token, multipart image field and namazName draft arrays. Configure ANTHROPIC_API_KEY privately on the backend; never send it from Postman. JPEG/PNG/WebP support extraction; HEIC/HEIF return unsupported_format. Upload limit 8 MiB; encoded-image inference limit approximately 7.5 MiB binary. Larger images stay stored with OCR_IMAGE_TOO_LARGE. Each upload creates an S3 object. Drafts require review and never auto-save. extractTimings=false skips inference. Captures claudePrayerScheduleDraft and claudeTokenUsage separately.",
+        "body": {
+          "mode": "formdata",
+          "formdata": [
+            {
+              "key": "image",
+              "type": "file",
+              "src": "{{imageFile}}"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 201\", () => pm.response.to.have.status(201));",
+              "const image = pm.response.json();",
+              "pm.test(\"Permanent HTTPS image URL\", () => pm.expect(image.url.startsWith(\"https://\")).to.eql(true));",
+              "pm.test(\"No URL expiry\", () => pm.expect(image).not.to.have.property(\"expiresInSeconds\"));",
+              "pm.environment.set(\"imageId\", image.imageId);",
+              "pm.environment.set(\"imageUrl\", image.url);",
+              "pm.test(\"OCR status returned\", () => pm.expect(image.ocr.status).to.be.oneOf([\"completed\", \"partial\", \"no_timings\", \"unavailable\", \"unsupported_format\", \"skipped\"]));",
+              "if (image.ocr.draft) { pm.environment.set(\"claudePrayerScheduleDraft\", JSON.stringify(image.ocr.draft)); } else { pm.environment.unset(\"claudePrayerScheduleDraft\"); }",
+              "if (image.ocr.draft) { pm.test(\"Both prayer timing fields returned\", () => { image.ocr.draft.prayerTimes.forEach(prayer => { pm.expect(prayer).to.have.all.keys(\"namazName\", \"azaan\", \"jamaat\", \"isAzaanEstimated\"); }); }); }",
+              "if (image.ocr.draft) { pm.test(\"Claude provider\", () => pm.expect(image.ocr.provider).to.eql(\"claude\")); pm.test(\"Review required\", () => pm.expect(image.ocr.requiresReview).to.eql(true)); }",
+              "if (image.ocr.usage) pm.environment.set(\"claudeTokenUsage\", JSON.stringify(image.ocr.usage));"
+            ]
+          }
+        }
+      ],
+      "response": []
+    },
+    {
       "name": "Get public image URL",
       "request": {
         "method": "GET",

@@ -4,10 +4,11 @@ import { createGooglePlaces } from './google.js';
 import { createImageStore } from './images.js';
 import { createPrayerOcr } from './prayer-ocr.js';
 import { createGeminiOcr } from './gemini-ocr.js';
+import { createClaudeOcr } from './claude-ocr.js';
 
 const pool = createPool();
 const app = buildApp(createMosqueRepository(pool), createGooglePlaces(process.env.GOOGLE_PLACES_API_KEY), createImageStore(), {
-  prayerOcr: createPrayerOcr(), geminiOcr: createGeminiOcr(),
+  prayerOcr: createPrayerOcr(), geminiOcr: createGeminiOcr(), claudeOcr: createClaudeOcr(),
 });
 app.addHook('onClose', async () => pool.end());
 

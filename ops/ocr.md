@@ -112,3 +112,41 @@ OCR error codes. Successful S3 uploads are preserved when extraction fails.
 Provider output, image bytes and tokens are not logged. Invocation costs are
 separate from Cloud Vision and AWS; compare quality and token usage before choosing
 a default provider. The Gemini route does not silently fall back to Vision.
+
+## Compare Claude Haiku uploads
+
+`POST /v1/claude/upload` is a third independent image-upload route. It uses the
+direct Anthropic Messages API, with `CLAUDE_MODEL=claude-haiku-5-5` by default.
+Set `ANTHROPIC_API_KEY` privately in the server environment; do not put it in
+Postman, Git, chat or frontend code. This provider uses your Anthropic API account,
+not the Google service account or an AWS Bedrock integration. No additional AWS
+permissions or database migration are required. The route remains available
+without a configured key: uploads succeed and extraction reports OCR_NOT_CONFIGURED.
+
+Compare the same `image` against `/v1/images`, `/v1/gemini/upload` and
+`/v1/claude/upload`. Each request stores its own S3 image and returns a reviewable
+draft using `namazName` arrays. Both image-model providers share the same prompt,
+reading validation, AM/PM normalization, duplicate handling and conflict rules.
+Unlabelled times remain candidates; symbolic sunset text stays in warnings.
+Confidence is null rather than a fabricated confidence score. No route auto-saves
+prayer timings, calls another provider on failure or changes the default provider.
+
+The shared upload limit remains 8 MiB. JPEG/PNG/WebP support extraction; HEIC/HEIF
+return unsupported_format. Claude's 10 MiB base64-image limit means inline
+extraction is limited to approximately 7.5 MiB of binary data. Larger images
+remain stored with OCR_IMAGE_TOO_LARGE. Provider dimension limits still apply.
+Use a smaller image or extractTimings=false if inference is not needed.
+
+Requests use the fixed https://api.anthropic.com/v1/messages endpoint, API version
+2026-10-21, structured JSON output, low effort, 4096 maximum output tokens, a
+20-second inference timeout and no automatic retries. Refused, truncated or
+malformed responses produce OCR_INVALID_RESPONSE and preserve the stored image.
+Rate limits, authentication and missing models use the same safe error codes as
+Gemini. Provider response bodies, image bytes and keys are not logged. `ocr.usage`
+contains input/output, reasoning, cache read/write and total token counts;
+reasoning tokens are already included in outputTokens, not added twice to totals.
+
+Model and API references:
+- https://platform.claude.com/docs/en/models/overview
+- https://platform.claude.com/docs/en/build-with-claude/structured-outputs
+- https://platform.claude.com/docs/en/build-with-claude/vision

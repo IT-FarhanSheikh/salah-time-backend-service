@@ -100,3 +100,9 @@ and captures `geminiPrayerScheduleDraft` separately from the Vision request's
 `prayerScheduleDraft`. Compare candidate times, warnings, typed draft fields and
 `ocr.usage`; each request stores its own S3 image. Both responses require review
 before using the save request. No timings are written by either upload.
+
+**Compare Claude Haiku:** use **Upload image with Claude Haiku** with the same
+`imageFile` as the Vision and Gemini requests. It calls `POST /v1/claude/upload`,
+captures `claudePrayerScheduleDraft` and `claudeTokenUsage`, and uses the same
+backend bearer token. The backend needs ANTHROPIC_API_KEY; never add that key to
+Postman. Each upload stores a separate S3 object. No upload request saves timings.
