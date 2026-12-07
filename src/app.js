@@ -1,4 +1,5 @@
 import Fastify from 'fastify';
+import { registerUserRoutes } from './users.js';
 import { PrayerOcrError } from './prayer-ocr.js';
 import { ScheduleError, scheduleSchema, validateSchedule, formatSchedule, normalizeSchedule } from './prayer-schedules.js';
 import { timingSafeEqual } from 'node:crypto';
@@ -12,7 +13,7 @@ const formatMosques = mosques => mosques.map(mosque => ({ ...mosque, prayerSched
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 const IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif']);
 
-export function buildApp(repository, google, images, { apiToken = process.env.API_TOKEN, prayerOcr, geminiOcr, claudeOcr } = {}) {
+export function buildApp(repository, google, images, { apiToken = process.env.API_TOKEN, prayerOcr, geminiOcr, claudeOcr, userRepository } = {}) {
   const app = Fastify({ logger: true, routerOptions: { maxParamLength: 255 }, ajv: { customOptions: { removeAdditional: false } } });
   app.register(multipart, { limits: { files: 1, fields: 0, parts: 1, fileSize: MAX_IMAGE_BYTES } });
 
@@ -27,6 +28,7 @@ export function buildApp(repository, google, images, { apiToken = process.env.AP
   });
 
   app.get('/health', async () => ({ status: 'ok' }));
+  registerUserRoutes(app, userRepository);
 
   const uploadOptions = {
     schema: { querystring: {

@@ -21,6 +21,7 @@ export const scheduleSchema = {
     { required: ['placeId'], properties: { placeId: { not: { type: 'null' } } } },
   ],
   properties: {
+    userId: { type: 'string', format: 'uuid' },
     mosqueId: { type: ['string', 'null'], minLength: 1, maxLength: 36, pattern: '^[A-Za-z0-9_-]+$' },
     placeId: { type: ['string', 'null'], minLength: 1, maxLength: 255, pattern: '^[A-Za-z0-9_-]+$' },
     mosqueName: { type: 'string', minLength: 1, maxLength: 255, pattern: '\\S' },

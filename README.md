@@ -395,3 +395,129 @@ image limit allows approximately 7.5 MiB of binary image data for extraction.
 Larger images remain stored with `OCR_IMAGE_TOO_LARGE`. HEIC/HEIF remain uploaded
 with `unsupported_format`. Use `extractTimings=false` to skip inference. Provider
 failures preserve the uploaded image and return the safe extraction error code.
+
+## Users and timing-update history
+
+Apply [003_users_and_history.sql](sql/003_users_and_history.sql) after the existing
+mosque/schedule migrations. It creates `users` and `user_timing_history`; existing
+tables and timings are retained. The migration uses CREATE TABLE IF NOT EXISTS
+and can be rerun by the existing deployment helper. All three APIs require the
+existing backend bearer token and return `Cache-Control: no-store`.
+
+### Create a user
+
+`POST /v1/users` with `Content-Type: application/json`:
+
+```json
+{
+  "username": "Farhan",
+  "phoneNumber": "+919876543210"
+}
+```
+
+Returns `201` and a Location header:
+
+```json
+{
+  "data": {
+    "userId": "6df80fc1-a2dd-4393-98fa-b8c77c61f180",
+    "username": "Farhan",
+    "phoneNumber": "+919876543210",
+    "createdAt": "2026-12-07T10:00:00.000Z"
+  }
+}
+```
+
+Username is trimmed, 1–100 characters and need not be unique. Phone numbers are
+strings with an explicit +countrycode and 8–15 digits; spaces, parentheses and
+hyphens are removed before storage. No country code is guessed. The canonical
+phone number is unique: a duplicate returns `409`; invalid input returns `400`.
+User IDs are server-generated UUIDs. Profiles are not login sessions: this API
+does not verify phone ownership, send OTPs or authenticate an individual user.
+The existing shared bearer token authorizes these development APIs; submitted
+userId is attribution supplied by the caller, not proof of identity.
+
+### Get a user
+
+`GET /v1/users/:userId` returns `200 { "data": { ...user } }` with the same profile
+fields. An unknown UUID returns `200 { "data": null }`; malformed IDs return `400`.
+Database failures return a sanitized `503`.
+
+### Attribute a timing update
+
+Add `userId` to the existing `PUT /v1/mosques/prayer-times` payload:
+
+```json
+{
+  "userId": "6df80fc1-a2dd-4393-98fa-b8c77c61f180",
+  "placeId": "ChIJxxxxxxxxxxxxxxxx",
+  "mosqueName": "Example Mosque",
+  "timezone": "Asia/Kolkata",
+  "prayerTimes": [
+    { "namazName": "fajr", "azaan": "05:00", "jamaat": "05:15", "isAzaanEstimated": false }
+  ]
+}
+```
+
+This is abbreviated: send all five daily prayers and the existing required
+jummaTimes/effectiveFrom/effectiveUntil/source/imageUrl/remarks fields. Use an
+existing user UUID; unknown users return `400` without saving timings. Each
+attributed save appends a snapshot in the same database transaction as the
+schedule update. A failed history write rolls back the schedule update too.
+Replacing the same mosque/effective date still creates a separate history event.
+Uploads and OCR drafts alone never create history. Older save clients may omit
+userId, but those submissions cannot appear in a user's history; previous
+unattributed data is not backfilled. User attribution is not included in public
+mosque schedule responses.
+
+### Get a user's history
+
+`GET /v1/users/:userId/history?limit=20&cursor=123`
+
+- `limit`: 1–100, default 20.
+- Omit cursor for the first page; use `nextCursor` for the next page.
+- Results are newest-first by a monotonic history ID, preserving repeated edits.
+- Unknown users or users with no attributed saves return an empty array.
+
+```json
+{
+  "data": [
+    {
+      "historyId": "123",
+      "updatedAt": "2026-12-07T10:05:00.000Z",
+      "mosque": {
+        "mosqueId": "MOSQUE_001",
+        "placeId": "ChIJxxxxxxxxxxxxxxxx",
+        "name": "Example Mosque",
+        "address": null,
+        "latitude": null,
+        "longitude": null
+      },
+      "prayerSchedule": {
+        "mosqueId": "MOSQUE_001",
+        "placeId": "ChIJxxxxxxxxxxxxxxxx",
+        "mosqueName": "Example Mosque",
+        "timezone": "Asia/Kolkata",
+        "prayerTimes": [
+          { "namazName": "fajr", "azaan": "05:00", "jamaat": "05:15", "isAzaanEstimated": false }
+        ],
+        "jummaTimes": [],
+        "effectiveFrom": "2026-12-07",
+        "effectiveUntil": null,
+        "source": "USER",
+        "imageUrl": null,
+        "remarks": null
+      }
+    }
+  ],
+  "nextCursor": null
+}
+```
+
+Prayer times are abbreviated here; each saved snapshot contains the complete
+submission. Mosque name, community-supplied address/coordinates, schedule, source,
+image URL and dates reflect that save, not later edits. Google-only mosque links
+have null address/coordinates; history never calls Google or persists Google
+place details. History IDs and cursors are strings to preserve BIGINT precision.
+`updatedAt` is the UTC time of the save event; effective dates still use the
+mosque's timezone. Phone numbers are not copied into history snapshots.

@@ -106,3 +106,12 @@ before using the save request. No timings are written by either upload.
 captures `claudePrayerScheduleDraft` and `claudeTokenUsage`, and uses the same
 backend bearer token. The backend needs ANTHROPIC_API_KEY; never add that key to
 Postman. Each upload stores a separate S3 object. No upload request saves timings.
+
+**Users/history:** migration `003_users_and_history.sql` creates the profile and
+history tables. In **Users and timing history**, run **Create user** with a real
+test username and international phone number. This writes to MySQL and captures
+`userId`. **Get user by ID** and **Get user timing history** are read-only. The
+Save mosque prayer times payload now includes `userId: "{{userId}}"` so a confirmed
+save creates history. Uploads never create history. History is newest-first; pass
+the returned `nextCursor` as `cursor` for another page. Do not run user creation
+against a deployed API with the placeholder phone number.

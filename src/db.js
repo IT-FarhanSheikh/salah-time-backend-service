@@ -12,6 +12,7 @@ export function createPool() {
     waitForConnections: true,
     connectionLimit: 10,
     decimalNumbers: true,
+    supportBigNumbers: true, bigNumberStrings: true, timezone: 'Z',
   });
 }
 
@@ -44,8 +45,12 @@ export function createMosqueRepository(pool) {
       const connection = await pool.getConnection();
       try {
         await connection.beginTransaction();
+        if (input.userId) {
+          const [users] = await connection.execute('SELECT id FROM users WHERE id = ? FOR SHARE', [input.userId]);
+          if (!users.length) throw new ScheduleError('User not found; create the user before saving timings', 400);
+        }
         const [matches] = await connection.execute(
-          'SELECT id, google_place_id FROM mosques WHERE id = ? OR google_place_id = ? FOR UPDATE',
+          'SELECT id, google_place_id, address, latitude, longitude FROM mosques WHERE id = ? OR google_place_id = ? FOR UPDATE',
           [input.mosqueId ?? null, input.placeId ?? null],
         );
         if (matches.length > 1) throw new ScheduleError('mosqueId and placeId identify different mosques', 409);
@@ -64,13 +69,25 @@ export function createMosqueRepository(pool) {
           mosque = { id: input.mosqueId ?? randomUUID(), google_place_id: input.placeId };
           await connection.execute('INSERT INTO mosques (id, google_place_id) VALUES (?, ?)', [mosque.id, mosque.google_place_id]);
         }
-        const { mosqueId, placeId, ...schedule } = input;
+        const { mosqueId, placeId, userId, ...schedule } = input;
         schedule.jummaTimes = [...schedule.jummaTimes].sort((a, b) => a.sequence - b.sequence);
         await connection.execute(
           `INSERT INTO mosque_prayer_schedules (mosque_id, effective_from, effective_until, schedule)
            VALUES (?, ?, ?, ?) ON DUPLICATE KEY UPDATE effective_until = ?, schedule = ?`,
           [mosque.id, schedule.effectiveFrom, schedule.effectiveUntil, JSON.stringify(schedule), schedule.effectiveUntil, JSON.stringify(schedule)],
         );
+        if (userId) {
+          const details = {
+            mosque: { mosqueId: mosque.id, placeId: mosque.google_place_id ?? null, name: schedule.mosqueName,
+              address: mosque.address ?? null, latitude: mosque.latitude == null ? null : Number(mosque.latitude),
+              longitude: mosque.longitude == null ? null : Number(mosque.longitude) },
+            prayerSchedule: { mosqueId: mosque.id, placeId: mosque.google_place_id ?? null, ...schedule },
+          };
+          await connection.execute(
+            'INSERT INTO user_timing_history (user_id, mosque_id, details, created_at) VALUES (?, ?, ?, UTC_TIMESTAMP(3))',
+            [userId, mosque.id, JSON.stringify(details)],
+          );
+        }
         await connection.commit();
         return { mosqueId: mosque.id, placeId: mosque.google_place_id, ...schedule };
       } catch (error) {
