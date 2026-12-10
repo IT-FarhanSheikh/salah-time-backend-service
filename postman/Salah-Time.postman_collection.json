@@ -436,14 +436,14 @@
             "url": "{{baseUrl}}/v1/users",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"username\": \"Example User\",\n  \"phoneNumber\": \"+919876543210\"\n}",
+              "raw": "{\n  \"username\": \"Example User\",\n  \"phoneNumber\": \"+919876543210\",\n  \"deviceId\": \"{{deviceId}}\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
                 }
               }
             },
-            "description": "Writes a user profile to MySQL. Replace the sample username and phone with real consented test data. Phone number requires +countrycode and is unique; duplicates return 409. Saves userId for user details, history and future timing submissions. Existing phone numbers cannot be used to fetch/login as a user."
+            "description": "Creates a profile with required deviceId, username and international phone number. Device ID is case-sensitive, unique and 1\u2013128 ASCII letters/digits/dot/underscore/colon/hyphen. Duplicate device or phone returns 409. Captures userId for history and timing saves. Device IDs are not authentication."
           },
           "event": [
             {
@@ -460,12 +460,12 @@
           "response": []
         },
         {
-          "name": "Get user by ID",
+          "name": "Get user by device ID",
           "request": {
             "method": "GET",
             "header": [],
-            "url": "{{baseUrl}}/v1/users/{{userId}}",
-            "description": "Requires the existing backend bearer token. Returns data: null with HTTP 200 when the ID does not exist. Run Create user first or set userId manually."
+            "url": "{{baseUrl}}/v1/users/{{deviceId}}",
+            "description": "Find the profile using a stable installation deviceId. Unknown device returns HTTP 200 with data: null. History still uses userId."
           },
           "event": [
             {
@@ -474,7 +474,7 @@
                 "type": "text/javascript",
                 "exec": [
                   "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
-                  "pm.test(\"Requested user or null\", () => { const user = pm.response.json().data; if (user !== null) pm.expect(user.userId).to.eql(pm.environment.get(\"userId\")); });"
+                  "pm.test(\"Requested user or null\", () => { const user = pm.response.json().data; if (user !== null) pm.expect(user.deviceId).to.eql(pm.environment.get(\"deviceId\")); });"
                 ]
               }
             }

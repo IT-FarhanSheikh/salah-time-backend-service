@@ -426,7 +426,8 @@ failures preserve the uploaded image and return the safe extraction error code.
 
 ## Users and timing-update history
 
-Apply [003_users_and_history.sql](sql/003_users_and_history.sql) after the existing
+Apply [003_users_and_history.sql](sql/003_users_and_history.sql) and then
+[004_user_device_id.sql](sql/004_user_device_id.sql) after the existing
 mosque/schedule migrations. It creates `users` and `user_timing_history`; existing
 tables and timings are retained. The migration uses CREATE TABLE IF NOT EXISTS
 and can be rerun by the existing deployment helper. All three APIs require the
@@ -439,6 +440,7 @@ existing backend bearer token and return `Cache-Control: no-store`.
 ```json
 {
   "username": "Farhan",
+  "deviceId": "android-1234567890",
   "phoneNumber": "+919876543210"
 }
 ```
@@ -450,6 +452,7 @@ Returns `201` and a Location header:
   "data": {
     "userId": "6df80fc1-a2dd-4393-98fa-b8c77c61f180",
     "username": "Farhan",
+  "deviceId": "android-1234567890",
     "phoneNumber": "+919876543210",
     "createdAt": "2026-12-07T10:00:00.000Z"
   }
@@ -458,8 +461,11 @@ Returns `201` and a Location header:
 
 Username is trimmed, 1–100 characters and need not be unique. Phone numbers are
 strings with an explicit +countrycode and 8–15 digits; spaces, parentheses and
-hyphens are removed before storage. No country code is guessed. The canonical
-phone number is unique: a duplicate returns `409`; invalid input returns `400`.
+hyphens are removed before storage. No country code is guessed. Device IDs are required, case-sensitive installation identifiers (1–128 ASCII letters,
+digits, `.`, `_`, `:`, `-`), and are unique. Generate and retain a random installation
+ID on the frontend; do not use a hardware identifier. Existing profiles keep their
+user IDs/history and have null device IDs; they are not automatically linked by phone.
+The phone number remains unique: a duplicate device or phone returns `409`; invalid input returns `400`.
 User IDs are server-generated UUIDs. Profiles are not login sessions: this API
 does not verify phone ownership, send OTPs or authenticate an individual user.
 The existing shared bearer token authorizes these development APIs; submitted
@@ -467,8 +473,10 @@ userId is attribution supplied by the caller, not proof of identity.
 
 ### Get a user
 
-`GET /v1/users/:userId` returns `200 { "data": { ...user } }` with the same profile
-fields. An unknown UUID returns `200 { "data": null }`; malformed IDs return `400`.
+`GET /v1/users/:deviceId` returns `200 { "data": { ...user } }` with the same profile
+fields. An unknown device ID returns `200 { "data": null }`; malformed device IDs return `400`.
+The old user-ID lookup is replaced; history and timing submissions still use the
+returned `userId`. Device IDs identify installations and are not authentication.
 Database failures return a sanitized `503`.
 
 ### Attribute a timing update

@@ -6,7 +6,8 @@ import { createUserRepository, UserError } from '../src/users.js';
 import { createMosqueRepository } from '../src/db.js';
 
 const userId = '6df80fc1-a2dd-4393-98fa-b8c77c61f180';
-const profile = { userId, username: 'Farhan', phoneNumber: '+919876543210', createdAt: '2026-12-07T10:00:00.000Z' };
+const deviceId = 'android-1234567890';
+const profile = { userId, deviceId, username: 'Farhan', phoneNumber: '+919876543210', createdAt: '2026-12-07T10:00:00.000Z' };
 const schedule = JSON.parse(readFileSync(new URL('./fixtures/prayer-schedule.json', import.meta.url)));
 const auth = { authorization: 'Bearer test-token' };
 const create = (repository, t) => {
@@ -19,12 +20,12 @@ const post = (app, payload) => app.inject({ method: 'POST', url: '/v1/users', he
 test('creates a user from a trimmed username and normalized international phone number', async t => {
   let received;
   const app = create({ createUser: async input => { received = input; return profile; } }, t);
-  const response = await post(app, { username: '  Farhan  ', phoneNumber: '+91 (98765) 43210' });
+  const response = await post(app, { deviceId, username: '  Farhan  ', phoneNumber: '+91 (98765) 43210' });
   assert.equal(response.statusCode, 201);
-  assert.equal(response.headers.location, `/v1/users/${userId}`);
+  assert.equal(response.headers.location, `/v1/users/${deviceId}`);
   assert.equal(response.headers['cache-control'], 'no-store');
   assert.deepEqual(response.json(), { data: profile });
-  assert.deepEqual(received, { username: 'Farhan', phoneNumber: '+919876543210' });
+  assert.deepEqual(received, { deviceId, username: 'Farhan', phoneNumber: '+919876543210' });
 });
 
 test('rejects malformed profiles and unauthorized requests before database access', async t => {
@@ -35,18 +36,18 @@ test('rejects malformed profiles and unauthorized requests before database acces
     { username: 'User', phoneNumber: '9876543210' }, { username: 'User', phoneNumber: 9876543210 },
     { username: 'User', phoneNumber: '+0123456789' }, { username: 'User', phoneNumber: '+123' },
     { username: 'User', phoneNumber: '+1234567890123456' }, { username: 'User', phoneNumber: '+919876543210', extra: true },
-  ]) assert.equal((await post(app, payload)).statusCode, 400);
+  ]) assert.equal((await post(app, { deviceId, ...payload })).statusCode, 400);
   assert.equal((await app.inject({ method: 'POST', url: '/v1/users', payload: profile })).statusCode, 401);
-  for (const path of [`/v1/users/${userId}`, `/v1/users/${userId}/history`]) assert.equal((await app.inject(path)).statusCode, 401);
+  for (const path of [`/v1/users/${deviceId}`, `/v1/users/${userId}/history`]) assert.equal((await app.inject(path)).statusCode, 401);
 });
 
-test('returns a profile or HTTP 200/null and validates user IDs', async t => {
-  const app = create({ findUserById: async id => id === userId ? profile : null }, t);
-  assert.deepEqual((await app.inject({ url: `/v1/users/${userId}`, headers: auth })).json(), { data: profile });
+test('returns a profile or HTTP 200/null and validates device IDs', async t => {
+  const app = create({ findUserByDeviceId: async id => id === deviceId ? profile : null }, t);
+  assert.deepEqual((await app.inject({ url: `/v1/users/${deviceId}`, headers: auth })).json(), { data: profile });
   const missing = await app.inject({ url: '/v1/users/00000000-0000-0000-0000-000000000000', headers: auth });
   assert.equal(missing.statusCode, 200);
   assert.deepEqual(missing.json(), { data: null });
-  assert.equal((await app.inject({ url: '/v1/users/not-a-uuid', headers: auth })).statusCode, 400);
+  assert.equal((await app.inject({ url: '/v1/users/invalid%20device', headers: auth })).statusCode, 400);
 });
 
 test('returns paginated history and rejects invalid limits/cursors before storage', async t => {
@@ -66,10 +67,10 @@ test('returns paginated history and rejects invalid limits/cursors before storag
 });
 
 test('reports duplicate phones and sanitizes repository failures', async t => {
-  for (const [error, status] of [[new UserError('Phone number is already registered', 409), 409], [new Error('SQL phone secret'), 503]]) {
+  for (const [error, status] of [[new UserError('Device ID or phone number is already registered', 409), 409], [new Error('SQL phone secret'), 503]]) {
     const failure = async () => { throw error; };
-    const app = create({ createUser: failure, findUserById: failure, findUserHistory: failure }, t);
-    const response = await post(app, { username: profile.username, phoneNumber: profile.phoneNumber });
+    const app = create({ createUser: failure, findUserByDeviceId: failure, findUserHistory: failure }, t);
+    const response = await post(app, { deviceId, username: profile.username, phoneNumber: profile.phoneNumber });
     assert.equal(response.statusCode, status);
     assert.ok(!response.body.includes('secret'));
   }
@@ -78,27 +79,29 @@ test('reports duplicate phones and sanitizes repository failures', async t => {
 test('repository generates UUIDs and stores profiles with parameterized queries', async () => {
   let values;
   const repo = createUserRepository({ execute: async (sql, params) => {
-    assert.equal(sql, 'INSERT INTO users (id, username, phone_number, created_at) VALUES (?, ?, ?, ?)');
+    assert.equal(sql, 'INSERT INTO users (id, username, phone_number, device_id, created_at) VALUES (?, ?, ?, ?, ?)');
     values = params;
     return [{ affectedRows: 1 }];
   } });
-  const result = await repo.createUser({ username: profile.username, phoneNumber: profile.phoneNumber });
+  const result = await repo.createUser({ deviceId, username: profile.username, phoneNumber: profile.phoneNumber });
   assert.match(result.userId, /^[a-f0-9-]{36}$/);
   assert.equal(values[0], result.userId);
   assert.equal(values[1], profile.username);
   assert.equal(values[2], profile.phoneNumber);
-  assert.equal(values[3].toISOString(), result.createdAt);
+  assert.equal(values[3], deviceId);
+  assert.equal(values[4].toISOString(), result.createdAt);
   const duplicate = createUserRepository({ execute: async () => { throw Object.assign(new Error('private'), { code: 'ER_DUP_ENTRY' }); } });
   await assert.rejects(duplicate.createUser(profile), error => error.statusCode === 409 && !error.message.includes('private'));
 });
 
 test('repository returns missing profiles as null and maps stored dates and phone numbers', async () => {
   const repo = createUserRepository({ execute: async (_sql, params) => {
-    assert.deepEqual(params, [userId]);
-    return [[{ id: userId, username: profile.username, phone_number: profile.phoneNumber, created_at: new Date(profile.createdAt) }]];
+    assert.ok(_sql.includes('WHERE device_id = ?'));
+    assert.deepEqual(params, [deviceId]);
+    return [[{ id: userId, username: profile.username, phone_number: profile.phoneNumber, device_id: deviceId, created_at: new Date(profile.createdAt) }]];
   } });
-  assert.deepEqual(await repo.findUserById(userId), profile);
-  assert.equal(await createUserRepository({ execute: async () => [[]] }).findUserById(userId), null);
+  assert.deepEqual(await repo.findUserByDeviceId(deviceId), profile);
+  assert.equal(await createUserRepository({ execute: async () => [[]] }).findUserByDeviceId(deviceId), null);
 });
 
 test('history uses indexed keyset pagination, preserves big IDs and returns snapshot prayer arrays', async () => {
@@ -178,4 +181,11 @@ test('timing API accepts attribution and rejects malformed user IDs', async t =>
   assert.equal(received.userId, userId);
   assert.equal(response.json().data.userId, undefined);
   assert.equal((await save({ ...schedule, userId: 'invalid' })).statusCode, 400);
+});
+
+test('requires a bounded device ID when creating profiles', async t => {
+  const app = create({ createUser: () => assert.fail('Must reject invalid device') }, t);
+  for (const invalid of [undefined, '', 'has spaces', 'a'.repeat(129), 'bad/path']) {
+    assert.equal((await post(app, { username: profile.username, phoneNumber: profile.phoneNumber, deviceId: invalid })).statusCode, 400);
+  }
 });

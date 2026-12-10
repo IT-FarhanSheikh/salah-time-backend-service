@@ -120,3 +120,8 @@ Nearby/discovery list items and Place ID details include top-level `prayerTimes`
 `jummaTimes`, and `timezone` from the active saved schedule. Iterate by `namazName`.
 When no schedule is active, both arrays are empty, timezone is null and
 timingAvailable is false. The full `prayerSchedule` remains included.
+
+User profiles require `deviceId` in POST /v1/users. Set the deviceId environment variable
+to a stable installation ID; GET /v1/users/{{deviceId}} restores the profile without
+a login flow. History and timing saves continue to use the returned userId. Apply
+sql/004_user_device_id.sql after migration 003 before running these requests.

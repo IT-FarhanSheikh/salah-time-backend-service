@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { formatSchedule } from './prayer-schedules.js';
 
 const userIdSchema = { type: 'string', pattern: '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' };
+const deviceIdSchema = { type: 'string', minLength: 1, maxLength: 128, pattern: '^[A-Za-z0-9._:-]+$' };
 const userParams = { type: 'object', required: ['userId'], properties: { userId: userIdSchema } };
 
 export class UserError extends Error {
@@ -10,22 +11,22 @@ export class UserError extends Error {
 
 export function createUserRepository(pool) {
   return {
-    async createUser({ username, phoneNumber }) {
+    async createUser({ username, phoneNumber, deviceId }) {
       const userId = randomUUID();
       const createdAt = new Date();
       try {
-        await pool.execute('INSERT INTO users (id, username, phone_number, created_at) VALUES (?, ?, ?, ?)',
-          [userId, username, phoneNumber, createdAt]);
+        await pool.execute('INSERT INTO users (id, username, phone_number, device_id, created_at) VALUES (?, ?, ?, ?, ?)',
+          [userId, username, phoneNumber, deviceId, createdAt]);
       } catch (error) {
-        if (error.code === 'ER_DUP_ENTRY') throw new UserError('Phone number is already registered', 409);
+        if (error.code === 'ER_DUP_ENTRY') throw new UserError('Device ID or phone number is already registered', 409);
         throw error;
       }
-      return { userId, username, phoneNumber, createdAt: createdAt.toISOString() };
+      return { userId, username, phoneNumber, deviceId, createdAt: createdAt.toISOString() };
     },
-    async findUserById(userId) {
-      const [rows] = await pool.execute('SELECT id, username, phone_number, created_at FROM users WHERE id = ?', [userId]);
+    async findUserByDeviceId(deviceId) {
+      const [rows] = await pool.execute('SELECT id, username, phone_number, device_id, created_at FROM users WHERE device_id = ?', [deviceId]);
       const user = rows[0];
-      return user ? { userId: user.id, username: user.username, phoneNumber: user.phone_number,
+      return user ? { userId: user.id, username: user.username, phoneNumber: user.phone_number, deviceId: user.device_id,
         createdAt: user.created_at.toISOString() } : null;
     },
     async findUserHistory(userId, { limit = 20, cursor } = {}) {
@@ -61,8 +62,9 @@ export function registerUserRoutes(app, repository) {
   };
   app.post('/v1/users', {
     schema: { body: {
-      type: 'object', additionalProperties: false, required: ['username', 'phoneNumber'],
+      type: 'object', additionalProperties: false, required: ['username', 'phoneNumber', 'deviceId'],
       properties: {
+        deviceId: deviceIdSchema,
         username: { type: 'string', minLength: 1, maxLength: 100, pattern: '\\S' },
         phoneNumber: { type: 'string', minLength: 8, maxLength: 40, pattern: '^\\+[0-9 ()-]+$' },
       },
@@ -72,11 +74,11 @@ export function registerUserRoutes(app, repository) {
     const phoneNumber = request.body.phoneNumber.replace(/[ ()-]/g, '');
     if (/[\u0000-\u001f\u007f]/.test(username)) throw new UserError('Username must not contain control characters', 400);
     if (!/^\+[1-9]\d{7,14}$/.test(phoneNumber)) throw new UserError('Use an international phone number with country code, for example +919876543210', 400);
-    const user = await repository.createUser({ username, phoneNumber });
-    return reply.header('Location', `/v1/users/${user.userId}`).code(201).send({ data: user });
+    const user = await repository.createUser({ username, phoneNumber, deviceId: request.body.deviceId });
+    return reply.header('Location', `/v1/users/${encodeURIComponent(user.deviceId)}`).code(201).send({ data: user });
   }));
-  app.get('/v1/users/:userId', { schema: { params: userParams } }, handle(async request => ({
-    data: await repository.findUserById(request.params.userId),
+  app.get('/v1/users/:deviceId', { schema: { params: { type: 'object', required: ['deviceId'], properties: { deviceId: deviceIdSchema } } } }, handle(async request => ({
+    data: await repository.findUserByDeviceId(request.params.deviceId),
   })));
   app.get('/v1/users/:userId/history', {
     schema: {
